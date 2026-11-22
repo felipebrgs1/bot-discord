@@ -22,6 +22,8 @@ const COMPRESS_LADDER = [
 	[360, 48, 80],
 	[MEDIA_MIN_HEIGHT, 32, 50],
 ] as const;
+/** Parte que o yt-dlp grava antes de juntar: <id>.f<formato>.<ext>. */
+const UNMERGED_PART = /\.f[^.]+\.[^.]+$/;
 const mb = (bytes: number) => (bytes / 1048576).toFixed(1);
 
 /** `out`: stdout + stderr (para erro); `stdout`: so a saida util. */
@@ -131,9 +133,16 @@ export class YtDlpDownloader implements MediaDownloader {
 			5 * 60_000,
 		);
 		if (!r.ok) return { kind: "failed", output: r.out };
+		const names = await readdir(dir);
+		// Sem ffmpeg o yt-dlp sai com 0 e deixa <id>.f<formato>.<ext> soltos: nao sao o video.
+		const parts = names.filter((n) => UNMERGED_PART.test(n));
+		if (parts.length > 0) {
+			for (const name of parts) await rm(join(dir, name), { force: true });
+			return { kind: "failed", output: "vídeo e áudio vieram separados e não foram juntados (ffmpeg ausente?)" };
+		}
 		const files: string[] = [];
 		const dropped: string[] = [];
-		for (const name of await readdir(dir)) {
+		for (const name of names) {
 			const path = join(dir, name);
 			const st = await stat(path).catch(() => null);
 			if (!st || st.isDirectory() || st.mtimeMs < started - 1000) continue;

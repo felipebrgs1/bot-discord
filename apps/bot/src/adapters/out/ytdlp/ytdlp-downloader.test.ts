@@ -145,6 +145,24 @@ describe("YtDlpDownloader", () => {
 		expect(await readdir(outbox.dirFor("c1"))).toEqual([]);
 	});
 
+	it("sem juntar video e audio (yt-dlp sem ffmpeg), falha e nao deixa as partes no outbox", async () => {
+		const dir = await tempDir();
+		const outbox = diskOutbox(join(dir, "outbox"));
+		const bin = await script(
+			dir,
+			"yt-dlp",
+			`case " $* " in *" -J "*) echo '${probeJson(formats)}'; exit 0;; esac
+while [ "$1" != "-o" ]; do shift; done
+d="$(dirname "$2")"
+echo video > "$d/123.f720.mp4"
+echo audio > "$d/123.fhls-audio-128000-Audio.mp4"
+`,
+		);
+		const r = await new YtDlpDownloader(bin, outbox).download("https://x.com/a", "c1");
+		expect(r).toEqual({ kind: "failed", output: "vídeo e áudio vieram separados e não foram juntados (ffmpeg ausente?)" });
+		expect(await readdir(outbox.dirFor("c1"))).toEqual([]);
+	});
+
 	it("yt-dlp que falha devolve a saida", async () => {
 		const dir = await tempDir();
 		const r = await new YtDlpDownloader("/bin/false", diskOutbox(dir)).download("https://x.com/a", "c1");
