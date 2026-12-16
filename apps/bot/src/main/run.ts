@@ -1,7 +1,8 @@
 #!/usr/bin/env bun
 /**
- * Sobe o bot: `bun src/main/run.ts`. Segredos em apps/bot/.env (DISCORD_TOKEN,
- * CHAT_API_KEY/OPENCODE_API_KEY, DASHBOARD_PASSWORD...). Banco: BOT_DB ou apps/bot/data/bot.db.
+ * Sobe o bot: `bun src/main/run.ts`. Segredos no .env da raiz do repositorio, o
+ * mesmo do compose da memoria (DISCORD_TOKEN, CHAT_API_KEY/OPENCODE_API_KEY,
+ * DASHBOARD_PASSWORD...). Banco: BOT_DB ou apps/bot/data/bot.db.
  * O painel e servido do build do apps/web.
  */
 
@@ -11,7 +12,7 @@ import { config as loadEnv } from "dotenv";
 import { compose } from "./compose.ts";
 
 const root = join(dirname(fileURLToPath(import.meta.url)), "..", "..");
-loadEnv({ path: join(root, ".env") });
+loadEnv({ path: join(root, "..", "..", ".env") });
 const dbPath = process.env["BOT_DB"] ?? join(root, "data", "bot.db");
 
 const webDir = join(root, "..", "web", "dist");

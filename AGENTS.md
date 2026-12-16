@@ -1,15 +1,16 @@
 # elmatadore-bot
 
-Bot de Discord sobre o SDK do pi (`@earendil-works/pi-coding-agent`). Arquitetura hexagonal, TDD obrigatorio.
+Bot de Discord sobre o SDK do pi (`@earendil-works/pi-coding-agent`), com um servico de memoria em Python (LangChain + pgvector). Arquitetura hexagonal, TDD obrigatorio.
 
 ## Monorepo
 
-Workspaces do Bun orquestrados pelo Turborepo.
+Workspaces do Bun orquestrados pelo Turborepo. O `apps/brain` e Python (uv); o `package.json` dele so liga `check` e `test` ao turbo.
 
 ```
 apps/
   bot/        o bot (hexagonal, abaixo). Caminhos `src/...` deste arquivo sao relativos a apps/bot.
   web/        painel React (Vite) + worker.ts (Cloudflare: login e proxy de /api)
+  brain/      servico de memoria em Python: episodios de conversa com busca hibrida (secao propria abaixo)
 packages/
   api/        contrato HTTP do painel: so tipos, importados pelo bot, pelo worker e pelo front
   tsconfig/   base estrita compartilhada (base.json)
@@ -33,6 +34,27 @@ src/
 - Regra de tela nasce em `lib/` com teste (`bun:test`, sem DOM). Componente so liga estado e `lib`.
 - O cliente recebe `fetch` por parametro; teste usa fetch falso escrito a mao. Proibido stub de `globalThis.fetch`.
 - Cor so por token de `index.css` (tema escuro e o padrao); nada de hex em componente.
+
+### Memoria (apps/brain)
+
+Problema: mensagem solta com busca por palavra nao acha "aquela vez que o Bruno rageou no jogo de tiro". Solucao: o bot copia o historico para este servico, que corta a conversa em episodios (trechos que fecham no silencio), indexa cada um com embedding + texto e responde busca hibrida.
+
+```
+src/brain/
+  domain/        episodes.py: Message, Episode, segment() (puro)
+  application/   ports.py (MessageLog, EpisodeIndex), ingest.py, search.py
+  adapters/      api.py (FastAPI), postgres.py (SQL + PGVectorStore do LangChain), embeddings.py (OpenRouter)
+  settings.py    unico lugar que le o ambiente (BRAIN_*)
+  main.py        composition root
+tests/           fakes.py, contracts.py (mesma suite no fake e no Postgres), integration/ (Docker)
+```
+
+- Mesmas regras do bot: setas de import para dentro, TDD, fakes escritos a mao, tempo por `clock` injetado.
+- LangChain, SQLAlchemy, FastAPI e httpx so em `adapters` e `main`. `domain` e `application` usam so a biblioteca padrao.
+- `uv run pytest` nao usa rede nem Docker. Adapter do Postgres roda as suites de contrato com `-m integration` (container `pgvector/pgvector` via testcontainers). Mexeu em `adapters/postgres.py` ou `main.py`: rodar a integracao.
+- Embedding em teste: `DeterministicFakeEmbedding` do LangChain ou `httpx.MockTransport`. Nunca o provedor real.
+- Contrato HTTP entre bot e servico: `apps/brain/src/brain/adapters/api.py` e `apps/bot/src/adapters/out/brain/brain-client.ts`. Mudou um, muda o outro e o servidor falso do teste do cliente.
+- Esquema do banco: migracoes append-only em `adapters/postgres.py`. A tabela `episodes` e do PGVectorStore; trocar o modelo de embedding por um de outra dimensao exige recria-la.
 
 ## Estilo
 
@@ -72,7 +94,9 @@ Onde testar cada camada:
 
 **Teste de contrato:** porta de saida com estado (stores, outbox, fetcher) tem uma suite em `src/application/ports/<porta>.contract.ts` que recebe uma fabrica. A mesma suite roda contra o fake e contra o adapter real. Assim o fake nao mente.
 
-**Adapter de rede:** nunca rede real. O adapter recebe `fetch` injetado (`HttpPageFetcher`, `ChatJsonExtractor`, `TavilySearch`, `FirecrawlSearch`, `OpenRouterImageGenerator`, `TypeSafeJudge`, `TseElectionResults`) ou a porta `PageFetcher` (`SkidrowCatalog`), e o teste usa `FakePageFetcher` com rotas por regex. Processo externo (yt-dlp) e testado com binario falso em pasta temporaria.
+**Adapter de rede:** nunca rede real. O adapter recebe `fetch` injetado (`HttpPageFetcher`, `ChatJsonExtractor`, `TavilySearch`, `FirecrawlSearch`, `OpenRouterImageGenerator`, `TypeSafeJudge`, `TseElectionResults`, `BrainClient`) ou a porta `PageFetcher` (`SkidrowCatalog`), e o teste usa `FakePageFetcher` com rotas por regex. Processo externo (yt-dlp) e testado com binario falso em pasta temporaria.
+
+**Sessao do pi:** o que vai ao modelo e testado com a sessao real do SDK e o provedor falso dele (`fauxProvider`, ver `adapters/out/pi-agent/turn-history.test.ts`). Stub de `AgentSession` nao prova nada sobre o historico: a sessao monta o contexto a partir do `SessionManager`, e reescrever `agent.state.messages` nao tem efeito. Para mudar o que e reenviado, usar o evento `context` (extensao inline).
 
 ```ts
 // src/application/ports/memory-store.contract.ts
@@ -99,14 +123,14 @@ src/
   application/
     ports/         interfaces das portas de saida + suites de contrato
     *.ts           casos de uso: ReplyToMessage, TextCommands, Persona, MessageLog,
-                   AgentMemory, ReviewMemory, Recall, WebResearch, SearchGames, DownloadMedia,
+                   AgentMemory, ReviewMemory, Recall, FeedMemory, WebResearch, SearchGames, DownloadMedia,
                    DownloadImages, ReadTextFiles, GenerateImage, ImagePromptWriter, OutboxDelivery, WebChat, Swarm, Panel,
                    IdleNudge, NudgeControl, Decide, ElectionWatch, ElectionControl
   adapters/
     in/            discord (gateway, anexos, /lista, /baixar, /gerar, /cutucar, /apuracao, ReplyTarget), http-panel,
                    pi-tools (tools do agente), scheduler (revisao de memoria, laco de tick)
     out/           sqlite, pi-agent, web (fetcher, guarda SSRF, busca Tavily/Firecrawl, Skidrow),
-                   llm (extrator), codex (GPT Image pela assinatura),
+                   llm (extrator), brain (servico de memoria), codex (GPT Image pela assinatura),
                    openrouter (imagem do /gerar), typesafe (decisao do choose/yes_or_no), tse (resultado da eleicao), ytdlp,
                    fs (outbox), log, clock
   main/            compose.ts (composition root) e run.ts (le .env e sobe)
@@ -135,9 +159,10 @@ main -> adapters -> application -> domain
 - **Porta de entrada:** o caso de uso em si (classe em `application/`). Adapters de entrada so traduzem e chamam.
 - **Porta de saida:** interface em `application/ports/`, nomeada pela capacidade, nao pela tecnologia: `MemoryStore`, nao `SqliteMemory`.
 - Uma porta por capacidade, pequena. Leitura do painel e escrita da memoria sao portas separadas (`MemoryAdmin`, `MemoryStore`), mesmo com um adapter implementando as duas.
+- Turno do agente em duas partes (`ChatRequest`): `text` fica na conversa (quem fala e o que disse); `context` vale so naquele turno (memoria de quem fala, conversa recente) e o adapter nao o reenvia nos seguintes.
 - O pi e um adapter como outro qualquer: `adapters/out/pi-agent` implementa `ChatAgent`, `ChatSessions` e `SubAgents` (sessoes efemeras do `/swarm`); `adapters/in/pi-tools` expoe casos de uso como tools do agente (`defineTool`).
 
-Portas de saida: `ChatAgent`, `ChatSessions`, `Clock`, `ConfigStore`, `ElectionResults`, `GameCatalog`, `HistorySearch`, `HostGuard`, `ImageGenerator`, `Judge`, `LearningExtractor`, `LogFeed`, `Logger`, `MediaDownloader`, `MemoryAdmin`, `MemoryStore`, `MessageStore`, `MetricsQuery`, `MetricsSink`, `Outbox`, `PageFetcher`, `SoulStore`, `SubAgents`, `WebSearch`.
+Portas de saida: `ChatAgent`, `ChatSessions`, `Clock`, `ConfigStore`, `ElectionResults`, `EpisodeSearch`, `GameCatalog`, `HistorySearch`, `HostGuard`, `ImageGenerator`, `Judge`, `LearningExtractor`, `LogFeed`, `Logger`, `MediaDownloader`, `MemoryAdmin`, `MemoryStore`, `MessageFeed`, `MessageStore`, `MetricsQuery`, `MetricsSink`, `Outbox`, `PageFetcher`, `SoulStore`, `SubAgents`, `WebSearch`.
 
 ### Nova porta ou adapter (roteiro)
 
@@ -156,7 +181,7 @@ Portas de saida: `ChatAgent`, `ChatSessions`, `Clock`, `ConfigStore`, `ElectionR
 - So sintaxe apagavel (`erasableSyntaxOnly`): sem `enum`, `namespace`, parameter properties. Campos explicitos + atribuicao no construtor.
 - `tsconfig.json` e estrito (`noUncheckedIndexedAccess`, `noPropertyAccessFromIndexSignature`, `noUnused*`...). Nao afrouxar flag para passar no check.
 - APIs do Bun (`Bun.*`, `bun:sqlite`) so em `adapters` e `main`.
-- Ambiente (`process.env`, `.env`) so em `main`; o resto recebe valores por construtor.
+- Ambiente (`process.env`, `.env`) so em `main`; o resto recebe valores por construtor. O `.env` e um so, na raiz do repositorio: o bot e o `compose.yaml` da memoria leem dele.
 - Helper de uma linha com um so uso: inline.
 - Tipos de libs externas: conferir em `node_modules`, nao adivinhar.
 - Perguntar antes de remover funcionalidade que parece intencional.
@@ -170,8 +195,8 @@ Na raiz (turbo roda em todos os pacotes):
 
 ```bash
 bun install
-bun run check                      # tsc --noEmit em cada pacote (TypeScript 7)
-bun run test                       # bun test em cada pacote
+bun run check                      # tsc --noEmit em cada pacote (TypeScript 7); ruff + pyright no brain
+bun run test                       # bun test em cada pacote; pytest (sem Docker) no brain
 bun run build                      # build do painel (apps/web/dist)
 bun run dev                        # painel em modo dev (vite, proxy /api -> :8080)
 bun start                          # sobe o bot (apps/bot)
@@ -183,6 +208,9 @@ Dentro de um pacote:
 cd apps/bot && bun test src/caminho.test.ts
 cd apps/bot && bun test -t "nome do teste"
 cd apps/web && bun test
+cd apps/brain && uv run pytest tests/test_ingest.py
+cd apps/brain && uv run pytest -m integration    # Postgres com pgvector em container (precisa de Docker)
+docker compose up -d --build                     # na raiz: sobe a memoria (db + brain) com o .env da raiz
 ```
 
 - Script ad-hoc: arquivo temporario, rodar, apagar.
@@ -193,10 +221,11 @@ cd apps/web && bun test
 - Mudanca de dependencia ou lockfile e codigo revisado: dizer o que mudou e por que.
 - Atualizar o pi: subir as duas versoes em `apps/bot/package.json`, `bun install`, `bun run check && bun run test`, ler o CHANGELOG do pi no intervalo.
 - O Bun nao roda scripts de lifecycle de dependencias fora de `trustedDependencies`. Adicionar la so com revisao.
+- Python (`apps/brain`): versoes exatas no `pyproject.toml`, `uv.lock` versionado, `uv sync` depois de mudar. API de lib (LangChain muda rapido): conferir no pacote instalado em `.venv`, nao adivinhar.
 
 ## Git
 
 - Commit so quando o usuario pedir.
 - Stage por caminho explicito. Nunca `git add -A`, `git reset --hard`, `git push --force`, `--no-verify`.
 - Mensagem: `tipo(escopo): descricao`, tipos `feat|fix|refactor|test|docs|chore`. Ex.: `refactor(memory): extrai porta MemoryStore`.
-- Segredos (`.env`, tokens) e `data/` nunca entram no git (ficam em `apps/bot/`).
+- Segredos (`.env` na raiz, tokens) e `data/` (em `apps/bot/`) nunca entram no git.

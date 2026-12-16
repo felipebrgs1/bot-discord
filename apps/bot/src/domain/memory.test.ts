@@ -7,6 +7,7 @@ import {
 	parseReviewEdits,
 	reviewPrompt,
 	replaceBlock,
+	turnParts,
 	turnText,
 } from "./memory.ts";
 import type { StoredMessage } from "./message.ts";
@@ -105,15 +106,15 @@ describe("memoryBlockText", () => {
 	});
 });
 
-describe("turnText", () => {
+describe("turnParts", () => {
 	const base = { authorId: "u1", authorName: "Ana", text: "o que vc achou?", memory: [], recent: [] };
 
-	it("sem contexto: quem fala e a mensagem", () => {
-		expect(turnText(base)).toBe("[mensagem de Ana (id u1)]\no que vc achou?");
+	it("sem contexto: so a mensagem, dizendo quem fala", () => {
+		expect(turnParts(base)).toEqual({ context: "", message: "[mensagem de Ana (id u1)]\no que vc achou?" });
 	});
 
-	it("separa memoria e conversa recente da mensagem a responder", () => {
-		const text = turnText({
+	it("memoria e conversa recente ficam no contexto, fora da mensagem", () => {
+		const parts = turnParts({
 			...base,
 			memory: ["odeia spoiler"],
 			recent: [
@@ -121,45 +122,60 @@ describe("turnText", () => {
 				{ authorName: "Ana", body: "vi, ficou bom" },
 			],
 		});
-		expect(text).toBe(
+		expect(parts.message).toBe("[mensagem de Ana (id u1)]\no que vc achou?");
+		expect(parts.context).toBe(
 			[
-				"[mensagem de Ana (id u1)]",
 				`[memória de Ana] (13/${MEMORY_LIMITS.user})`,
 				"- odeia spoiler",
 				"[conversa recente no canal: só contexto, não é pergunta para você]",
 				"Bruno: alguém viu o trailer?",
 				"Ana: vi, ficou bom",
-				"[responda só a esta mensagem de Ana]",
-				"o que vc achou?",
+				"[responda só à mensagem de Ana abaixo]",
 			].join("\n"),
 		);
 	});
 
-	it("reply: mostra a mensagem respondida e quem escreveu, logo antes da pergunta", () => {
-		expect(turnText({ ...base, text: "acertou uata", repliedTo: { authorName: "Bruno", body: "tirei 9 na prova" } })).toBe(
-			[
-				"[mensagem de Ana (id u1)]",
-				"[Ana está respondendo a esta mensagem de Bruno]",
-				"Bruno: tirei 9 na prova",
-				"[responda só a esta mensagem de Ana]",
-				"acertou uata",
-			].join("\n"),
-		);
+	it("fala do bot na conversa recente aparece como sua", () => {
+		const { context } = turnParts({ ...base, recent: [{ authorName: "elmatadore", body: "achei fraco", fromBot: true }] });
+		expect(context).toContain("você: achei fraco");
+		expect(context).not.toContain("elmatadore");
+	});
+
+	it("linha longa da conversa recente e cortada, sem derrubar as outras", () => {
+		const { context } = turnParts({
+			...base,
+			recent: [
+				{ authorName: "Bruno", body: "curta" },
+				{ authorName: "elmatadore", body: "b".repeat(5000), fromBot: true },
+			],
+		});
+		expect(context).toContain("Bruno: curta");
+		expect(context).toContain(`você: ${"b".repeat(300)}…`);
+		expect(context).not.toContain("b".repeat(301));
+	});
+
+	it("reply: mostra a mensagem respondida e quem escreveu", () => {
+		expect(turnParts({ ...base, text: "acertou uata", repliedTo: { authorName: "Bruno", body: "tirei 9 na prova" } })).toEqual({
+			context: ["[Ana está respondendo a esta mensagem de Bruno]", "Bruno: tirei 9 na prova", "[responda só à mensagem de Ana abaixo]"].join(
+				"\n",
+			),
+			message: "[mensagem de Ana (id u1)]\nacertou uata",
+		});
 	});
 
 	it("reply a fala do proprio bot: diz que a mensagem e sua", () => {
-		const text = turnText({ ...base, repliedTo: { authorName: "elmatadore", body: "kkkk", fromBot: true } });
-		expect(text).toContain("[Ana está respondendo a uma mensagem sua]\nvocê: kkkk");
+		const { context } = turnParts({ ...base, repliedTo: { authorName: "elmatadore", body: "kkkk", fromBot: true } });
+		expect(context).toContain("[Ana está respondendo a uma mensagem sua]\nvocê: kkkk");
 	});
 
 	it("reply a mensagem longa: corta a respondida", () => {
-		const text = turnText({ ...base, repliedTo: { authorName: "Bruno", body: "a".repeat(2000) } });
-		expect(text).toContain(`Bruno: ${"a".repeat(500)}…`);
-		expect(text).not.toContain("a".repeat(501));
+		const { context } = turnParts({ ...base, repliedTo: { authorName: "Bruno", body: "a".repeat(2000) } });
+		expect(context).toContain(`Bruno: ${"a".repeat(500)}…`);
+		expect(context).not.toContain("a".repeat(501));
 	});
 
 	it("conversa longa fica com as mensagens mais novas que cabem", () => {
-		const text = turnText(
+		const { context } = turnParts(
 			{
 				...base,
 				recent: [
@@ -169,8 +185,28 @@ describe("turnText", () => {
 			},
 			30,
 		);
-		expect(text).toContain("Bruno: nova");
-		expect(text).not.toContain("velha");
+		expect(context).toContain("Bruno: nova");
+		expect(context).not.toContain("velha");
+	});
+});
+
+describe("turnText", () => {
+	const base = { authorId: "u1", authorName: "Ana", text: "o que vc achou?", memory: [], recent: [] };
+
+	it("turno inteiro num texto so: contexto e depois a mensagem", () => {
+		expect(turnText(turnParts({ ...base, memory: ["odeia spoiler"] }))).toBe(
+			[
+				`[memória de Ana] (13/${MEMORY_LIMITS.user})`,
+				"- odeia spoiler",
+				"[responda só à mensagem de Ana abaixo]",
+				"[mensagem de Ana (id u1)]",
+				"o que vc achou?",
+			].join("\n"),
+		);
+	});
+
+	it("sem contexto e so a mensagem", () => {
+		expect(turnText(turnParts(base))).toBe("[mensagem de Ana (id u1)]\no que vc achou?");
 	});
 });
 

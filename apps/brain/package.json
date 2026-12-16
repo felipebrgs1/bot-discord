@@ -1,0 +1,11 @@
+{
+	"name": "@elmatadore/brain",
+	"version": "0.1.0",
+	"description": "Memoria do elmatadore em Python (LangChain + pgvector). Este package.json so liga o servico ao turbo.",
+	"private": true,
+	"scripts": {
+		"check": "uv run ruff check . && uv run ruff format --check . && uv run pyright",
+		"test": "uv run pytest",
+		"test:integration": "uv run pytest -m integration"
+	}
+}

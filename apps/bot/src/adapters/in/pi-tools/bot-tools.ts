@@ -110,7 +110,7 @@ export function botTools(services: ToolServices, channelId: string): ToolDefinit
 			description:
 				'Procura no histórico de conversas do canal por texto, período e pessoas — tudo o que foi dito, incluindo o que não está na sua memória. Retorna trechos com autor e data mais o que estava em volta. Use para "lembra quando...", links, piadas ou fatos antigos.',
 			parameters: Type.Object({
-				query: Type.Optional(Type.String({ description: "Texto (FTS em português)" })),
+				query: Type.Optional(Type.String({ description: "O que procurar, em português (assunto, pergunta ou palavras)" })),
 				days: Type.Optional(Type.Number({ description: "Só dos últimos N dias" })),
 				author_id: Type.Optional(Type.String({ description: "Só mensagens deste autor (id do Discord)" })),
 				limit: Type.Optional(Type.Number({ description: "Máximo de trechos (padrão 5, máx 10)" })),
@@ -118,7 +118,7 @@ export function botTools(services: ToolServices, channelId: string): ToolDefinit
 			async execute(_id, p) {
 				try {
 					return textResult(
-						recall.searchHistory({ channelId, query: p.query, days: p.days, authorId: p.author_id, limit: p.limit }),
+						await recall.searchHistory({ channelId, query: p.query, days: p.days, authorId: p.author_id, limit: p.limit }),
 					);
 				} catch (err) {
 					return textResult(`erro na busca: ${errorText(err)}`);

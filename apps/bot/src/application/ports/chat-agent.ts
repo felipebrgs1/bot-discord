@@ -16,7 +16,10 @@ export interface ChatRequest {
 	channelId: string;
 	authorId: string;
 	role: Role;
+	/** O que fica na conversa: quem fala e o que disse. */
 	text: string;
+	/** Vale so neste turno (memoria de quem fala, conversa recente): o agente nao guarda na conversa. */
+	context?: string;
 	images: readonly ImageData[];
 	source?: "discord" | "web";
 	/** Prompt extra (soul + familiaridade); vale ao criar a sessao da conversa. */

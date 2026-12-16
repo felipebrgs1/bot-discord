@@ -10,6 +10,7 @@ hexagonal e TDD. Regras de trabalho em `AGENTS.md`.
 
 - Respostas com agente de IA, com gatilhos, cooldown e papeis configuraveis
 - Memoria de longo prazo por canal, com consolidacao periodica
+- Busca no historico por significado (opcional): servico em Python com LangChain e pgvector
 - Ferramentas do agente: busca na web, leitura de paginas, download de midia e imagens
 - Painel web: chat, logs, memorias, metricas e configuracao
 
@@ -18,6 +19,7 @@ hexagonal e TDD. Regras de trabalho em `AGENTS.md`.
 - [Bun](https://bun.sh) >= 1.4
 - Token de bot do Discord
 - `yt-dlp` (opcional, para download de midia)
+- Docker e [uv](https://docs.astral.sh/uv/) (opcional, para o servico de memoria e os testes dele)
 
 ## Estrutura
 
@@ -25,6 +27,7 @@ Monorepo (workspaces do Bun + Turborepo):
 
 - `apps/bot`: o bot
 - `apps/web`: painel web (React + Vite) e o Worker da Cloudflare
+- `apps/brain`: servico de memoria em Python (FastAPI, LangChain, Postgres com pgvector)
 - `packages/api`: contrato HTTP do painel, compartilhado entre bot, Worker e painel
 - `packages/tsconfig`: configuracao estrita do TypeScript
 
@@ -32,10 +35,12 @@ Monorepo (workspaces do Bun + Turborepo):
 
 ```bash
 bun install
-cp apps/bot/.env.example apps/bot/.env    # preencher DISCORD_TOKEN
+cp .env.example .env                      # preencher DISCORD_TOKEN
 bun run build                             # build do painel (servido pelo bot)
 bun start
 ```
+
+O `.env` e um so, na raiz: o bot e o compose da memoria leem dele.
 
 Semear configuracao a partir de JSON:
 
@@ -51,7 +56,7 @@ como complemento por canal. O bot nao carrega `AGENTS.md`, skills nem extensions
 
 ## Ambiente
 
-Arquivo `apps/bot/.env`:
+Arquivo `.env` na raiz (modelo em `.env.example`):
 
 | Variavel | Descricao |
 |---|---|
@@ -65,16 +70,38 @@ Arquivo `apps/bot/.env`:
 | `YTDLP_BIN` | Caminho do binario do yt-dlp. |
 | `CODEX_IMAGE_MODEL` | Modelo de chat que chama o GPT Image na tool `generate_image` (padrao `gpt-5.5`). Usa a assinatura do ChatGPT: exige `/login` do openai-codex no pi. |
 | `AGENT_ALLOW_PRIVATE` | `1` libera hosts privados nas ferramentas web (so para teste local). |
+| `OPENROUTER_API_KEY` | Imagem (`generate_image`, `/gerar`) e embeddings do servico de memoria. |
+| `BRAIN_URL` | Onde o bot acha o servico de memoria (ex.: `http://127.0.0.1:8000`). Vazio = so a busca por palavra do SQLite. |
+| `BRAIN_API_KEY` | Chave entre o bot e o servico (minimo 16 caracteres). Obrigatoria com `BRAIN_URL`. |
+| `BRAIN_DB_PASSWORD` | Senha do Postgres do compose. |
+| `BRAIN_EMBEDDINGS_MODEL`, `BRAIN_EMBEDDINGS_DIMENSIONS` | Modelo de embeddings no OpenRouter e a dimensao dele (padrao `perplexity/pplx-embed-v2-context-0.6b`, 1024). |
+| `BRAIN_BIND`, `BRAIN_PORT` | Onde o compose expoe o servico (padrao `127.0.0.1:8000`). |
+
+## Memoria (apps/brain)
+
+Opcional. O bot copia o historico dos canais para o servico, que corta a conversa em
+episodios e indexa cada um por significado (embedding) e por palavra. A tool
+`search_history` passa a achar "raiva no jogo de tiro" em "ficou puto no Valorant".
+Com o servico fora do ar o bot volta sozinho para a busca por palavra.
+
+```bash
+docker compose up -d --build        # na raiz: Postgres com pgvector + servico
+```
+
+Preencher antes no `.env`: `BRAIN_DB_PASSWORD`, `BRAIN_API_KEY`, `OPENROUTER_API_KEY` e,
+para o bot, `BRAIN_URL`. O historico antigo sobe sozinho aos poucos depois que o bot liga.
+A porta fica so em `127.0.0.1`; com o bot em outra maquina use um tunel ou proxy com TLS.
 
 ## Desenvolvimento
 
 ```bash
-bun run check               # tsc --noEmit em todos os pacotes
-bun run test                # testes de todos os pacotes
+bun run check               # tsc em todos os pacotes; ruff e pyright no brain
+bun run test                # testes de todos os pacotes (pytest no brain, sem Docker)
 bun run dev                 # painel em modo dev (vite, proxy /api para :8080)
 ```
 
-Todos os testes usam `bun:test`.
+Os testes TypeScript usam `bun:test`; o `apps/brain` usa pytest (`uv run pytest -m integration`
+roda os testes contra um Postgres em container).
 
 Atualizar o pi: subir `@earendil-works/pi-ai` e `@earendil-works/pi-coding-agent` juntos
 para a mesma versao em `apps/bot/package.json`, `bun install`, `bun run check && bun run test`.

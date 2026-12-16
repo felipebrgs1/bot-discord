@@ -99,6 +99,103 @@ describe("compose", () => {
 		app.db.close();
 	});
 
+	it("revisao de memoria chama o modelo do config pelo http injetado e registra a chamada na metrica", async () => {
+		const root = rootWith("sou um bot");
+		const urls: string[] = [];
+		const http = (async (url: string | URL | Request) => {
+			urls.push(String(url));
+			return new Response(
+				JSON.stringify({ choices: [{ message: { content: '{"edits": []}' } }], usage: { prompt_tokens: 50, completion_tokens: 5 } }),
+			);
+		}) as typeof fetch;
+		const app = compose({
+			dbPath: ":memory:",
+			root,
+			webDir: join(root, "dist"),
+			cwd: "/tmp",
+			env: { CHAT_API_KEY: "k" },
+			sessionFactory: fakeSessions,
+			workerFactory: fakeWorkers,
+			http,
+		});
+		app.config.set("chat.base_url", "https://llm.test/v1");
+		app.config.set("chat.model", "modelo-barato");
+		const handler = app.panelHandler();
+		await call(handler, "POST", "/api/chat/sessions/s1/messages", { content: "oi" });
+		await call(handler, "POST", "/api/chat/sessions/s1/messages", { content: "tudo bem?" });
+		expect(await app.review()?.channel("web:s1")).toEqual({ reviewed: true, edits: 0 });
+		expect(urls).toEqual(["https://llm.test/v1/chat/completions"]);
+		const metrics = JSON.parse(await call(handler, "GET", "/api/metrics")) as {
+			models: { operation: string; model: string; source: string; input_tokens: number }[];
+		};
+		expect(metrics.models.find((m) => m.operation === "memory_review")).toMatchObject({
+			model: "modelo-barato",
+			source: "scheduler",
+			input_tokens: 50,
+		});
+		app.db.close();
+	});
+
+	it("sem chave ou sem chat.model nao ha revisao de memoria", () => {
+		const app = build({ CHAT_API_KEY: "k" });
+		expect(app.review()).toBeUndefined();
+		app.db.close();
+	});
+
+	it("com BRAIN_URL: o tick manda o historico dos canais ao servico de memoria e search_history busca nele", async () => {
+		const root = rootWith("sou um bot");
+		const calls: { path: string; auth: string | undefined; body: unknown }[] = [];
+		const http = (async (url: string | URL | Request, init?: RequestInit) => {
+			const path = new URL(String(url)).pathname;
+			const auth = (init?.headers as Record<string, string> | undefined)?.["Authorization"];
+			calls.push({ path, auth, body: init?.body ? JSON.parse(String(init.body)) : undefined });
+			if (path.endsWith("/cursor")) return new Response(JSON.stringify({ seq: 0 }));
+			if (path === "/v1/messages") return new Response(JSON.stringify({ stored: 1, episodes: 0 }));
+			return new Response(
+				JSON.stringify({
+					hits: [{ started_at: "2026-09-18T22:10:00Z", ended_at: "2026-09-18T22:11:00Z", transcript: "Bruno: ficou puto no Valorant", score: 1 }],
+				}),
+			);
+		}) as typeof fetch;
+		const app = compose({
+			dbPath: ":memory:",
+			root,
+			webDir: join(root, "dist"),
+			cwd: "/tmp",
+			env: { BRAIN_URL: "http://brain.test:8000", BRAIN_API_KEY: "chave-do-servico" },
+			sessionFactory: fakeSessions,
+			workerFactory: fakeWorkers,
+			http,
+		});
+		app.config.set("discord", { guild_id: "g1", channel_ids: ["c1"], admin_ids: [] });
+		app.db
+			.prepare("INSERT INTO messages (channel_id, author_id, author_name, message_id, body) VALUES ('c1', 'u2', 'Bruno', 'm1', 'ficou puto no Valorant');")
+			.run();
+		await app.memoryFeed?.tick();
+		const sent = calls.find((c) => c.path === "/v1/messages");
+		expect(sent?.auth).toBe("Bearer chave-do-servico");
+		expect((sent?.body as { messages: { message_id: string }[] }).messages.map((m) => m.message_id)).toEqual(["m1"]);
+		const tool = app.tools("c1").find((t) => t.name === "search_history");
+		const result = await tool?.execute("t", { query: "raiva no jogo de tiro" } as never, undefined as never, undefined as never, {} as never);
+		const first = result?.content[0];
+		expect(first?.type === "text" ? first.text : "").toBe("• conversa de 2026-09-18 22:10 a 22:11:\n   │ Bruno: ficou puto no Valorant");
+		app.db.close();
+	});
+
+	it("sem BRAIN_URL nao ha envio a memoria e search_history busca so no SQLite", async () => {
+		const app = build();
+		expect(app.memoryFeed).toBeUndefined();
+		const tool = app.tools("c1").find((t) => t.name === "search_history");
+		const result = await tool?.execute("t", { query: "valorant" } as never, undefined as never, undefined as never, {} as never);
+		const first = result?.content[0];
+		expect(first?.type === "text" ? first.text : "").toBe("(nada encontrado no histórico)");
+		app.db.close();
+	});
+
+	it("BRAIN_URL sem BRAIN_API_KEY impede subir", () => {
+		expect(() => build({ BRAIN_URL: "http://brain.test:8000" })).toThrow("BRAIN_URL definido sem BRAIN_API_KEY");
+	});
+
 	it("/swarm do admin no painel roda planejador e workers e registra metrica swarm", async () => {
 		const app = build();
 		app.config.set("discord.admin_ids", ["dono"]);

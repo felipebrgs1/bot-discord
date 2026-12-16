@@ -24,6 +24,10 @@
         "@types/bun": "1.4.2",
       },
     },
+    "apps/brain": {
+      "name": "@elmatadore/brain",
+      "version": "0.1.0",
+    },
     "apps/web": {
       "name": "@elmatadore/web",
       "dependencies": {
@@ -139,6 +143,8 @@
     "@elmatadore/api": ["@elmatadore/api@workspace:packages/api"],
 
     "@elmatadore/bot": ["@elmatadore/bot@workspace:apps/bot"],
+
+    "@elmatadore/brain": ["@elmatadore/brain@workspace:apps/brain"],
 
     "@elmatadore/tsconfig": ["@elmatadore/tsconfig@workspace:packages/tsconfig"],
 

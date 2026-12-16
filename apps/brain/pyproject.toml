@@ -1,0 +1,53 @@
+[project]
+name = "brain"
+version = "0.1.0"
+description = "Memoria do elmatadore: episodios de conversa com busca hibrida (LangChain + pgvector)"
+requires-python = ">=3.13"
+dependencies = [
+	"fastapi==0.168.1",
+	"httpx==0.29.0",
+	"langchain-core==1.9.5",
+	"langchain-postgres==0.0.19",
+	"pydantic-settings==2.16.4",
+	"uvicorn==0.57.0",
+]
+
+[dependency-groups]
+dev = [
+	"pyright==1.1.414",
+	"pytest==9.2.0",
+	"pytest-asyncio==1.5.0",
+	"ruff==0.17.7",
+	"testcontainers==4.15.0",
+]
+
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/brain"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+asyncio_mode = "auto"
+asyncio_default_fixture_loop_scope = "session"
+asyncio_default_test_loop_scope = "session"
+addopts = "-m 'not integration'"
+markers = ["integration: precisa de Docker (Postgres com pgvector de verdade)"]
+
+[tool.ruff]
+line-length = 120
+target-version = "py313"
+
+[tool.ruff.format]
+indent-style = "tab"
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "UP", "B", "SIM", "RUF"]
+ignore = ["W191", "E101"]
+
+[tool.pyright]
+include = ["src", "tests"]
+typeCheckingMode = "strict"
+reportMissingTypeStubs = false

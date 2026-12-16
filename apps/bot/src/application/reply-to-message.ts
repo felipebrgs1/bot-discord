@@ -8,7 +8,7 @@
 
 import { cooldownRemaining } from "@/domain/cooldown.ts";
 import type { ImageData } from "@/domain/image.ts";
-import type { RepliedLine } from "@/domain/memory.ts";
+import type { RepliedLine, TurnParts } from "@/domain/memory.ts";
 import { splitMessage } from "@/domain/reply-split.ts";
 import { roleOf } from "@/domain/roles.ts";
 import type { ChatAgent } from "./ports/chat-agent.ts";
@@ -47,8 +47,8 @@ export interface ReplyDeps {
 	settings: () => ReplySettings;
 	/** Soul + memoria do grupo (Persona): vale na criacao da sessao do canal. */
 	systemPromptFor: (channelId: string) => string;
-	/** Texto do turno: quem fala, o que o bot sabe dela, conversa recente (Persona). */
-	turnText: (turn: Turn) => string;
+	/** Turno: a mensagem (quem fala) e o contexto que vale so nele: o que o bot sabe dela, conversa recente (Persona). */
+	turn: (turn: Turn) => TurnParts;
 	/** Blocos que as tools guardaram para o canal durante o turno (vereditos); vao no fim da resposta. */
 	appendix?: (channelId: string) => readonly string[];
 	/** Decisao tomada antes do agente (questao de multipla escolha); nota que entra no turno. */
@@ -117,17 +117,17 @@ export class ReplyToMessage {
 		logger.info(`resposta canal=${message.channelId} role=${role} len=${message.text.length}`);
 		try {
 			const systemPrompt = this.deps.systemPromptFor(message.channelId);
-			const turn = this.deps.turnText(message);
+			const turn = this.deps.turn(message);
 			// Sobra de turno que falhou nao pode colar nesta resposta.
 			this.deps.appendix?.(message.channelId);
 			const reply = await target.whileWorking(async () => {
 				const note = await this.deps.prejudge?.(message.channelId, message.text);
-				const text = note ? `${turn}\n${note}` : turn;
 				return agent.ask({
 					channelId: message.channelId,
 					authorId: message.authorId,
 					role,
-					text,
+					text: note ? `${turn.message}\n${note}` : turn.message,
+					context: turn.context,
 					images: message.images,
 					source: "discord",
 					systemPrompt,

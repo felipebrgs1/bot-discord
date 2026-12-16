@@ -12,6 +12,7 @@ import { createPanelHandler, startPanel } from "@/adapters/in/http-panel/server.
 import { botTools } from "@/adapters/in/pi-tools/bot-tools.ts";
 import { startConsolidationLoop } from "@/adapters/in/scheduler/consolidation-loop.ts";
 import { startTickLoop } from "@/adapters/in/scheduler/tick-loop.ts";
+import { BrainClient } from "@/adapters/out/brain/brain-client.ts";
 import { systemClock } from "@/adapters/out/clock/system-clock.ts";
 import { FsOutbox } from "@/adapters/out/fs/outbox.ts";
 import { AnthropicJsonExtractor } from "@/adapters/out/llm/anthropic-json-extractor.ts";
@@ -42,6 +43,7 @@ import { DownloadImages } from "@/application/download-images.ts";
 import { DownloadMedia } from "@/application/download-media.ts";
 import { ElectionControl } from "@/application/election-control.ts";
 import { ElectionWatch } from "@/application/election-watch.ts";
+import { FeedMemory } from "@/application/feed-memory.ts";
 import { GenerateImage } from "@/application/generate-image.ts";
 import { IdleNudge } from "@/application/idle-nudge.ts";
 import { ImagePromptWriter } from "@/application/image-prompt.ts";
@@ -68,6 +70,9 @@ const NUDGE_CHECK_MS = 60_000;
 
 /** Frequencia com que a apuracao olha o total no TSE (os intervalos de post ficam no dominio). */
 const ELECTION_CHECK_MS = 60_000;
+
+/** Frequencia com que o historico novo dos canais vai para o servico de memoria. */
+const MEMORY_FEED_MS = 30_000;
 
 /** Modelo do /gerar no OpenRouter; OPENROUTER_IMAGE_MODEL tem precedencia. */
 const DEFAULT_OPENROUTER_IMAGE_MODEL = "inclusionai/ming-image-0.1-design";
@@ -134,6 +139,10 @@ export function compose(opts: ComposeOptions) {
 	if (env("TAVILY_API_KEY")) searchers.push(new TavilySearch({ apiKey: env("TAVILY_API_KEY"), http }));
 	if (env("FIRECRAWL_API_KEY")) searchers.push(new FirecrawlSearch({ apiKey: env("FIRECRAWL_API_KEY"), http }));
 
+	// Servico de memoria (apps/brain): opcional; sem BRAIN_URL o bot busca so no SQLite.
+	if (env("BRAIN_URL") && !env("BRAIN_API_KEY")) throw new Error("BRAIN_URL definido sem BRAIN_API_KEY");
+	const brain = env("BRAIN_URL") ? new BrainClient({ baseUrl: env("BRAIN_URL"), apiKey: env("BRAIN_API_KEY"), http }) : undefined;
+
 	// Casos de uso
 	const persona = new Persona(souls, memories, messages);
 	const memory = new AgentMemory(memories);
@@ -147,7 +156,7 @@ export function compose(opts: ComposeOptions) {
 	const tools = {
 		research: new WebResearch(new WebSearchChain(searchers), fetcher),
 		media: new DownloadMedia(new YtDlpDownloader(env("YTDLP_BIN") || DEFAULT_YTDLP, outbox), guard, log),
-		recall: new Recall(messages),
+		recall: new Recall(messages, brain, log),
 		memory,
 		images: new GenerateImage(imageGenerator, outbox, systemClock, log),
 		games,
@@ -181,7 +190,7 @@ export function compose(opts: ComposeOptions) {
 			return { cooldownMs: s.bot.reply_cooldown_ms, adminIds: s.discord.admin_ids };
 		},
 		systemPromptFor: (channelId) => persona.systemPromptFor(channelId),
-		turnText: (turn) => persona.turnText(turn),
+		turn: (turn) => persona.turn(turn),
 		appendix: (channelId) => tools.decide.take(channelId),
 		prejudge: (channelId, text) => tools.decide.prejudge(channelId, text),
 	});
@@ -252,17 +261,27 @@ export function compose(opts: ComposeOptions) {
 		password: env("DASHBOARD_PASSWORD"),
 	};
 
+	const memoryFeed = brain
+		? new FeedMemory({ messages, feed: brain, logger: log, channels: () => config.all().discord.channel_ids })
+		: undefined;
+
 	const chatKey = env("CHAT_API_KEY") || env("OPENCODE_API_KEY");
+	/** Revisao de memoria com o modelo do config de agora; undefined sem chave ou sem chat.model. */
+	const review = (): ReviewMemory | undefined => {
+		const { chat } = config.all();
+		if (!chatKey || !chat.model) return undefined;
+		const opts = { baseUrl: chat.base_url, apiKey: chatKey, model: chat.model, http, metrics };
+		const extractor = chat.protocol === "anthropic" ? new AnthropicJsonExtractor(opts) : new ChatJsonExtractor(opts);
+		return new ReviewMemory({ messages, store: memories, memory, logger: log, extractor });
+	};
 	const startConsolidation = (): (() => void) | undefined => {
-		const boot = config.all();
-		if (!chatKey || !boot.chat.model) {
+		const reviewer = review();
+		if (!reviewer) {
 			log.warn("sem CHAT_API_KEY/OPENCODE_API_KEY ou chat.model: consolidação desligada");
 			return undefined;
 		}
-		const opts = { baseUrl: boot.chat.base_url, apiKey: chatKey, model: boot.chat.model };
-		const extractor =
-			boot.chat.protocol === "anthropic" ? new AnthropicJsonExtractor(opts) : new ChatJsonExtractor(opts);
-		return startConsolidationLoop(new ReviewMemory({ messages, store: memories, memory, logger: log, extractor }), {
+		const boot = config.all();
+		return startConsolidationLoop(reviewer, {
 			channels: () => config.all().discord.channel_ids,
 			batchSize: boot.memory.batch_size,
 			intervalMs: boot.memory.interval_ms,
@@ -279,6 +298,8 @@ export function compose(opts: ComposeOptions) {
 		prompting,
 		nudge,
 		election,
+		review,
+		memoryFeed,
 		personality,
 		panelHandler: () => createPanelHandler(panelDeps),
 
@@ -297,6 +318,7 @@ export function compose(opts: ComposeOptions) {
 			await gateway.start(token);
 			const stopNudge = startTickLoop(nudge, NUDGE_CHECK_MS);
 			const stopElection = startTickLoop(election, ELECTION_CHECK_MS);
+			const stopMemoryFeed = memoryFeed ? startTickLoop(memoryFeed, MEMORY_FEED_MS) : undefined;
 			let stopping = false;
 			return async () => {
 				if (stopping) return;
@@ -304,6 +326,7 @@ export function compose(opts: ComposeOptions) {
 				stopConsolidation?.();
 				stopNudge();
 				stopElection();
+				stopMemoryFeed?.();
 				config.dispose();
 				replies.stop();
 				await gateway.stop();

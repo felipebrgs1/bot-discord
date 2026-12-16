@@ -95,7 +95,12 @@ Você tem uma memória curta e durável: um bloco do grupo (abaixo) e um bloco d
 export interface RecentLine {
 	authorName: string;
 	body: string;
+	/** Fala do proprio bot. */
+	fromBot?: boolean;
 }
+
+/** Mensagem a que o turno responde (reply do Discord). */
+export type RepliedLine = RecentLine;
 
 export interface TurnInput {
 	authorId: string;
@@ -103,18 +108,30 @@ export interface TurnInput {
 	text: string;
 	/** Bloco de memoria da pessoa que fala. */
 	memory: readonly string[];
-	/** Conversa do canal desde a ultima fala do bot, antigas primeiro. */
+	/** Ultimas mensagens do canal (inclusive as do bot), antigas primeiro. */
 	recent: readonly RecentLine[];
 	/** Mensagem a que esta responde (reply do Discord). */
 	repliedTo?: RepliedLine;
 }
 
-export interface RepliedLine extends RecentLine {
-	/** Fala do proprio bot. */
-	fromBot?: boolean;
+/**
+ * Turno em duas partes. A sessao e do canal (varias pessoas), entao a mensagem
+ * diz quem fala; o contexto e remontado a cada turno e nao precisa ficar na conversa.
+ */
+export interface TurnParts {
+	/** Vale so neste turno: memoria de quem fala, conversa recente, mensagem respondida. Vazio se nao ha. */
+	context: string;
+	/** Quem fala e o que disse: e o que fica na conversa. */
+	message: string;
 }
 
 const REPLIED_MAX_CHARS = 500;
+/** Teto por linha da conversa recente: uma resposta longa do bot nao toma o espaco das outras. */
+const RECENT_LINE_MAX_CHARS = 300;
+
+const cut = (text: string, max: number) => (text.length > max ? `${text.slice(0, max)}…` : text);
+
+const speaker = (line: RecentLine) => (line.fromBot ? "você" : line.authorName);
 
 /** Linhas inteiras (na ordem) enquanto couberem em maxChars. */
 function fitLines(lines: readonly string[], maxChars: number): string[] {
@@ -128,31 +145,29 @@ function fitLines(lines: readonly string[], maxChars: number): string[] {
 	return out;
 }
 
-/**
- * Texto do turno: a sessao e do canal (varias pessoas), entao cada mensagem
- * diz quem fala, a memoria dela e o que rolou desde a ultima fala do bot,
- * deixando claro que so a ultima parte e a pergunta.
- */
-export function turnText(turn: TurnInput, maxRecentChars = 2000): string {
-	const parts = [`[mensagem de ${turn.authorName} (id ${turn.authorId})]`];
-	if (turn.memory.length > 0) parts.push(memoryBlockText(`memória de ${turn.authorName}`, turn.memory, MEMORY_LIMITS.user));
+export function turnParts(turn: TurnInput, maxRecentChars = 2000): TurnParts {
+	const context: string[] = [];
+	if (turn.memory.length > 0) context.push(memoryBlockText(`memória de ${turn.authorName}`, turn.memory, MEMORY_LIMITS.user));
 	const recent = fitLines(
-		turn.recent.map((r) => `${r.authorName}: ${r.body}`).reverse(),
+		turn.recent.map((r) => `${speaker(r)}: ${cut(r.body, RECENT_LINE_MAX_CHARS)}`).reverse(),
 		maxRecentChars,
 	).reverse();
-	if (recent.length > 0) parts.push("[conversa recente no canal: só contexto, não é pergunta para você]", ...recent);
+	if (recent.length > 0) context.push("[conversa recente no canal: só contexto, não é pergunta para você]", ...recent);
 	if (turn.repliedTo) {
-		const { authorName, body, fromBot } = turn.repliedTo;
-		const cut = body.length > REPLIED_MAX_CHARS ? `${body.slice(0, REPLIED_MAX_CHARS)}…` : body;
-		parts.push(
-			fromBot
+		context.push(
+			turn.repliedTo.fromBot
 				? `[${turn.authorName} está respondendo a uma mensagem sua]`
-				: `[${turn.authorName} está respondendo a esta mensagem de ${authorName}]`,
-			`${fromBot ? "você" : authorName}: ${cut}`,
+				: `[${turn.authorName} está respondendo a esta mensagem de ${turn.repliedTo.authorName}]`,
+			`${speaker(turn.repliedTo)}: ${cut(turn.repliedTo.body, REPLIED_MAX_CHARS)}`,
 		);
 	}
-	if (parts.length > 1) parts.push(`[responda só a esta mensagem de ${turn.authorName}]`);
-	return [...parts, turn.text].join("\n");
+	if (context.length > 0) context.push(`[responda só à mensagem de ${turn.authorName} abaixo]`);
+	return { context: context.join("\n"), message: `[mensagem de ${turn.authorName} (id ${turn.authorId})]\n${turn.text}` };
+}
+
+/** Turno inteiro num texto so, para sessao de uma pergunta (sem conversa onde guardar). */
+export function turnText({ context, message }: TurnParts): string {
+	return context ? `${context}\n${message}` : message;
 }
 
 export interface ReviewBlocks {

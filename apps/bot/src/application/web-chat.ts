@@ -108,17 +108,20 @@ export class WebChat {
 						swarmRequest,
 						await swarm.run(conversation, swarmRequest, (n, step) => events.step({ ...step, agent: n })),
 					);
+		const turn = persona.turn({
+			channelId: conversation,
+			authorId: webUser,
+			authorName: WEB_AUTHOR,
+			messageId: question.messageId,
+			text,
+			direct: true,
+		});
 		const answer = await agent.ask({
 			channelId: conversation,
 			authorId: webUser,
 			role,
-			text: persona.turnText({
-				channelId: conversation,
-				authorId: webUser,
-				authorName: WEB_AUTHOR,
-				messageId: question.messageId,
-				text,
-			}),
+			text: turn.message,
+			context: turn.context,
 			images: [],
 			source: "web",
 			systemPrompt: persona.systemPromptFor(conversation),

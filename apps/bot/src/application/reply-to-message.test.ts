@@ -3,10 +3,14 @@ import { FakeChatAgent } from "@/test-support/fakes/chat-agent.ts";
 import { FakeClock } from "@/test-support/fakes/clock.ts";
 import { FakeLogger } from "@/test-support/fakes/logger.ts";
 import { FakeReplyTarget } from "@/test-support/fakes/reply-target.ts";
+import type { TurnParts } from "@/domain/memory.ts";
 import type { Turn } from "./persona.ts";
 import { type IncomingMessage, type ReplySettings, ReplyToMessage } from "./reply-to-message.ts";
 
-function setup(settings: Partial<ReplySettings> = {}, turnText: (turn: Turn) => string = (turn) => turn.text) {
+function setup(
+	settings: Partial<ReplySettings> = {},
+	turn: (turn: Turn) => TurnParts = (turn) => ({ context: "", message: turn.text }),
+) {
 	const agent = new FakeChatAgent();
 	/** Vereditos por canal, como o Decide guarda durante o turno. */
 	const verdicts = new Map<string, string[]>();
@@ -29,7 +33,7 @@ function setup(settings: Partial<ReplySettings> = {}, turnText: (turn: Turn) => 
 		logger,
 		settings: () => ({ cooldownMs: 0, adminIds: [], ...settings }),
 		systemPromptFor: (channelId) => `persona ${channelId}`,
-		turnText,
+		turn,
 		appendix,
 		prejudge,
 	});
@@ -56,8 +60,11 @@ function gate() {
 }
 
 describe("ReplyToMessage: resposta", () => {
-	it("pergunta ao agente com o texto do turno (quem fala) e entrega a resposta, com indicador de trabalho em volta", async () => {
-		const { agent, replies } = setup({}, (turn) => `[${turn.authorName}/${turn.messageId}] ${turn.text}`);
+	it("pergunta ao agente com a mensagem do turno (quem fala) e o contexto a parte, e entrega a resposta com indicador de trabalho em volta", async () => {
+		const { agent, replies } = setup({}, (turn) => ({
+			context: `o que sei de ${turn.authorName}`,
+			message: `[${turn.authorName}/${turn.messageId}] ${turn.text}`,
+		}));
 		const target = new FakeReplyTarget();
 		const image = { data: "AAA", mimeType: "image/png" };
 		expect(replies.submit(msg({ text: "tudo bem?", images: [image] }), target)).toBe(true);
@@ -68,6 +75,7 @@ describe("ReplyToMessage: resposta", () => {
 				authorId: "u1",
 				role: "user",
 				text: "[Ana/m1] tudo bem?",
+				context: "o que sei de Ana",
 				images: [image],
 				source: "discord",
 				systemPrompt: "persona c1",

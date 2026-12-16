@@ -1,0 +1,138 @@
+import { describe, expect, it } from "bun:test";
+import { messageFeedContract } from "@/application/ports/message-feed.contract.ts";
+import type { StoredMessage } from "@/domain/message.ts";
+import { BrainClient } from "./brain-client.ts";
+
+interface Call {
+	method: string;
+	path: string;
+	auth: string | undefined;
+	body: unknown;
+}
+
+/** O servico de memoria em memoria, com o mesmo contrato HTTP de apps/brain (adapters/api.py). */
+function fakeBrain(key = "segredo") {
+	const stored = new Map<string, { channel_id: string; seq: number }>();
+	const calls: Call[] = [];
+	const state = { hits: [] as unknown[] };
+	const json = (status: number, body: unknown) => new Response(JSON.stringify(body), { status });
+	const http = (async (url: string | URL | Request, init?: RequestInit) => {
+		const path = new URL(String(url)).pathname;
+		const method = init?.method ?? "GET";
+		const auth = (init?.headers as Record<string, string> | undefined)?.["Authorization"];
+		const body = init?.body ? (JSON.parse(String(init.body)) as unknown) : undefined;
+		calls.push({ method, path, auth, body });
+		if (auth !== `Bearer ${key}`) return json(401, { detail: "chave inválida" });
+		const cursor = /^\/v1\/channels\/([^/]+)\/cursor$/.exec(path);
+		if (cursor && method === "GET") {
+			const channel = decodeURIComponent(cursor[1] ?? "");
+			return json(200, { seq: Math.max(0, ...[...stored.values()].filter((m) => m.channel_id === channel).map((m) => m.seq)) });
+		}
+		if (path === "/v1/messages" && method === "POST") {
+			const { messages } = body as { messages: { message_id: string; channel_id: string; seq: number }[] };
+			const fresh = messages.filter((m) => !stored.has(m.message_id));
+			for (const m of fresh) stored.set(m.message_id, m);
+			return json(200, { stored: fresh.length, episodes: 0 });
+		}
+		if (path === "/v1/search" && method === "POST") return json(200, { hits: state.hits });
+		return json(404, { detail: "Not Found" });
+	}) as typeof fetch;
+	return { http, calls, state };
+}
+
+const client = (brain = fakeBrain(), apiKey = "segredo") => new BrainClient({ baseUrl: "http://brain.test:8000/", apiKey, http: brain.http });
+
+const stored = (over: Partial<StoredMessage> = {}): StoredMessage => ({
+	seq: 7,
+	channelId: "c1",
+	authorId: "u1",
+	authorName: "Ana",
+	messageId: "m7",
+	body: "ficou puto no Valorant",
+	replyTo: null,
+	createdAt: "2026-12-01T20:00:00.000Z",
+	fromBot: false,
+	...over,
+});
+
+describe("BrainClient como MessageFeed", () => {
+	messageFeedContract(() => client());
+
+	it("manda as mensagens no formato do servico, com a chave", async () => {
+		const brain = fakeBrain();
+		await client(brain).send([stored(), stored({ seq: 8, messageId: "m8", authorId: "bot", authorName: "elmatadore", body: "kkkk", fromBot: true })]);
+		expect(brain.calls).toEqual([
+			{
+				method: "POST",
+				path: "/v1/messages",
+				auth: "Bearer segredo",
+				body: {
+					messages: [
+						{
+							seq: 7,
+							channel_id: "c1",
+							author_id: "u1",
+							author_name: "Ana",
+							message_id: "m7",
+							body: "ficou puto no Valorant",
+							created_at: "2026-12-01T20:00:00.000Z",
+							from_bot: false,
+						},
+						{
+							seq: 8,
+							channel_id: "c1",
+							author_id: "bot",
+							author_name: "elmatadore",
+							message_id: "m8",
+							body: "kkkk",
+							created_at: "2026-12-01T20:00:00.000Z",
+							from_bot: true,
+						},
+					],
+				},
+			},
+		]);
+	});
+
+	it("id de canal vai codificado no caminho do cursor", async () => {
+		const brain = fakeBrain();
+		await client(brain).cursor("web:s1/x");
+		expect(brain.calls[0]?.path).toBe("/v1/channels/web%3As1%2Fx/cursor");
+	});
+
+	it("chave recusada vira excecao com o status", async () => {
+		await expect(client(fakeBrain(), "errada").cursor("c1")).rejects.toThrow("memória HTTP 401");
+		await expect(client(fakeBrain(), "errada").send([stored()])).rejects.toThrow("memória HTTP 401");
+	});
+});
+
+describe("BrainClient como EpisodeSearch", () => {
+	it("traduz a consulta e devolve os trechos com o periodo", async () => {
+		const brain = fakeBrain();
+		brain.state.hits = [
+			{ started_at: "2026-09-18T22:10:00Z", ended_at: "2026-09-18T22:31:00Z", transcript: "Bruno: ficou puto no Valorant", score: 0.03 },
+		];
+		const hits = await client(brain).search({ channelId: "c1", text: "raiva no jogo", days: 30, authorId: "u2", limit: 3 });
+		expect(hits).toEqual([{ startedAt: "2026-09-18T22:10:00Z", endedAt: "2026-09-18T22:31:00Z", transcript: "Bruno: ficou puto no Valorant" }]);
+		expect(brain.calls).toEqual([
+			{
+				method: "POST",
+				path: "/v1/search",
+				auth: "Bearer segredo",
+				body: { channel_id: "c1", query: "raiva no jogo", author_id: "u2", days: 30, limit: 3 },
+			},
+		]);
+	});
+
+	it("filtros ausentes nao vao no pedido", async () => {
+		const brain = fakeBrain();
+		await client(brain).search({ channelId: "c1", text: "x", limit: 5 });
+		expect(brain.calls[0]?.body).toEqual({ channel_id: "c1", query: "x", limit: 5 });
+	});
+
+	it("erro do servico vira excecao com o status", async () => {
+		const http = (async () => new Response("{}", { status: 503 })) as unknown as typeof fetch;
+		const down = new BrainClient({ baseUrl: "http://brain.test", apiKey: "k", http });
+		await expect(down.search({ channelId: "c1", text: "x", limit: 5 })).rejects.toThrow("memória HTTP 503");
+	});
+});

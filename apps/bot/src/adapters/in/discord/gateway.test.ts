@@ -61,9 +61,9 @@ function setup(opts: { routes?: [RegExp, FakeRoute][]; guild?: string; media?: M
 		logger,
 		settings: () => ({ cooldownMs: 0, adminIds: [] }),
 		systemPromptFor: () => "",
-		turnText: (turn) => {
+		turn: (turn) => {
 			turns.push(turn);
-			return turn.text;
+			return { context: "", message: turn.text };
 		},
 	});
 	const messages = new FakeMessageStore();

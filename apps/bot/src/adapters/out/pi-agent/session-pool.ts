@@ -16,6 +16,7 @@ import {
 import { formatModelRef, type ModelRef } from "@/domain/model-ref.ts";
 import { canUseHostTools, type Role } from "@/domain/roles.ts";
 import type { WorkerFactory } from "./pi-sub-agents.ts";
+import { turnHistoryExtension, withTurnContext } from "./turn-history.ts";
 
 /** Tools nativas do pi que mexem na maquina do bot. */
 const PI_HOST_TOOLS = ["bash", "powershell", "edit", "write", "read", "grep", "find", "ls"];
@@ -39,7 +40,8 @@ export interface BotLoaderOptions {
 
 /**
  * O bot nao e um agente de programacao: nada de AGENTS.md, SYSTEM.md, skills,
- * extensions ou templates da maquina. So a personalidade e o complemento.
+ * extensions ou templates da maquina. So a personalidade, o complemento e a
+ * extensao do proprio bot que enxuga os turnos passados.
  */
 export function botResourceLoader(opts: BotLoaderOptions): DefaultResourceLoader {
 	return new DefaultResourceLoader({
@@ -51,6 +53,7 @@ export function botResourceLoader(opts: BotLoaderOptions): DefaultResourceLoader
 		noPromptTemplates: true,
 		systemPrompt: opts.personality,
 		appendSystemPrompt: opts.extra ? [opts.extra] : [],
+		extensionFactories: [turnHistoryExtension],
 	});
 }
 
@@ -149,29 +152,13 @@ export function piSessionFactories(
 	};
 }
 
-/** Marca no lugar da imagem que ja foi respondida; o texto da mensagem fica. */
-const IMAGE_PLACEHOLDER = "[imagem enviada antes]";
-
 /**
- * Imagem so vale para o turno em que chegou. Sem isso, cada prompt reenvia
- * todas as fotos da conversa e o corpo passa do limite do provedor (413).
+ * Pergunta e devolve o texto final do assistente; erro do provedor lanca.
+ * `context` vale so neste turno: nos seguintes a sessao reenvia so `text`.
  */
-function dropImagesFromHistory(session: AgentSession): void {
-	const state = session.agent?.state;
-	if (!state) return;
-	state.messages = state.messages.map((m) => {
-		if (m.role !== "user" || typeof m.content === "string") return m;
-		if (!m.content.some((c) => c.type === "image")) return m;
-		const content = m.content.map((c) => (c.type === "image" ? { type: "text" as const, text: IMAGE_PLACEHOLDER } : c));
-		return { ...m, content };
-	});
-}
-
-/** Pergunta e devolve o texto final do assistente; erro do provedor lanca. */
-export async function askSession(session: AgentSession, text: string, images?: ImageContent[]): Promise<string> {
-	await session.prompt(text, images?.length ? { images } : undefined);
+export async function askSession(session: AgentSession, text: string, images?: ImageContent[], context?: string): Promise<string> {
+	await session.prompt(withTurnContext(context, text), images?.length ? { images } : undefined);
 	if (typeof session.waitForIdle === "function") await session.waitForIdle();
-	dropImagesFromHistory(session);
 	// Erro do provedor (rate limit, rede...) fica so na mensagem; sem isso vira resposta vazia.
 	const last = session.messages?.findLast((m) => m.role === "assistant");
 	if (last?.role === "assistant" && last.stopReason === "error") {
@@ -220,9 +207,9 @@ export class SessionPool {
 		return session;
 	}
 
-	/** Pergunta e devolve o texto final do assistente. */
-	ask(session: AgentSession, text: string, images?: ImageContent[]): Promise<string> {
-		return askSession(session, text, images);
+	/** Pergunta e devolve o texto final do assistente; `context` vale so neste turno. */
+	ask(session: AgentSession, text: string, images?: ImageContent[], context?: string): Promise<string> {
+		return askSession(session, text, images, context);
 	}
 
 	conversations(): string[] {

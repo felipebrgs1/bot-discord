@@ -1,4 +1,5 @@
 import { describe, expect, it } from "bun:test";
+import { FakeMetrics } from "@/test-support/fakes/metrics.ts";
 import { AnthropicJsonExtractor } from "./anthropic-json-extractor.ts";
 
 function recorder(status: number, body: unknown) {
@@ -38,5 +39,46 @@ describe("AnthropicJsonExtractor", () => {
 		const { http } = recorder(400, {});
 		const extractor = new AnthropicJsonExtractor({ baseUrl: "https://api.x", apiKey: "k", model: "m", http });
 		await expect(extractor.complete("p")).rejects.toThrow("extração HTTP 400");
+	});
+
+	it("registra a chamada com os tokens do provedor, cache separado", async () => {
+		const metrics = new FakeMetrics();
+		let now = 1000;
+		const { http } = recorder(200, {
+			...ok("{}"),
+			usage: { input_tokens: 90, output_tokens: 12, cache_read_input_tokens: 300, cache_creation_input_tokens: 40 },
+		});
+		const extractor = new AnthropicJsonExtractor({
+			baseUrl: "https://api.x/v1",
+			apiKey: "k",
+			model: "m",
+			http,
+			metrics,
+			now: () => (now += 40),
+		});
+		await extractor.complete("p");
+		expect(metrics.turns).toEqual([
+			{
+				operation: "memory_review",
+				model: "m",
+				provider: "api.x",
+				source: "scheduler",
+				status: "success",
+				latencyMs: 40,
+				inputTokens: 90,
+				outputTokens: 12,
+				cachedTokens: 300,
+				cacheWriteTokens: 40,
+				cost: null,
+			},
+		]);
+	});
+
+	it("falha do provedor fica registrada como erro", async () => {
+		const metrics = new FakeMetrics();
+		const { http } = recorder(529, {});
+		const extractor = new AnthropicJsonExtractor({ baseUrl: "https://api.x", apiKey: "k", model: "m", http, metrics });
+		await expect(extractor.complete("p")).rejects.toThrow("extração HTTP 529");
+		expect(metrics.turns[0]).toMatchObject({ operation: "memory_review", status: "error", inputTokens: null });
 	});
 });

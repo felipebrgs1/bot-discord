@@ -2,17 +2,18 @@
 
 import { randomUUID } from "node:crypto";
 import type { LearningExtractor } from "@/application/ports/learning-extractor.ts";
+import { type CallTokens, count, type MeasureOptions, measured } from "./measured.ts";
 
-export interface AnthropicJsonOptions {
-	baseUrl: string;
+export interface AnthropicJsonOptions extends MeasureOptions {
 	apiKey: string;
-	model: string;
 	http?: typeof fetch;
 	timeoutMs?: number;
 }
 
 interface MessageResponse {
 	content?: { type: string; text?: string }[];
+	/** input_tokens ja vem sem o cache (lido e escrito sao campos a parte). */
+	usage?: { input_tokens?: unknown; output_tokens?: unknown; cache_read_input_tokens?: unknown; cache_creation_input_tokens?: unknown };
 }
 
 export class AnthropicJsonExtractor implements LearningExtractor {
@@ -22,7 +23,11 @@ export class AnthropicJsonExtractor implements LearningExtractor {
 		this.opts = opts;
 	}
 
-	async complete(prompt: string): Promise<unknown> {
+	complete(prompt: string): Promise<unknown> {
+		return measured(this.opts, () => this.request(prompt));
+	}
+
+	private async request(prompt: string): Promise<{ value: unknown; tokens: CallTokens }> {
 		const http = this.opts.http ?? fetch;
 		const res = await http(`${this.opts.baseUrl.replace(/\/$/, "")}/messages`, {
 			method: "POST",
@@ -43,7 +48,16 @@ export class AnthropicJsonExtractor implements LearningExtractor {
 		if (!res.ok) throw new Error(`extração HTTP ${res.status}`);
 		const data = (await res.json()) as MessageResponse;
 		const text = (data.content ?? []).map((b) => (b.type === "text" ? (b.text ?? "") : "")).join("");
-		return JSON.parse(extractJson(text)) as unknown;
+		return {
+			value: JSON.parse(extractJson(text)) as unknown,
+			tokens: {
+				inputTokens: count(data.usage?.input_tokens),
+				outputTokens: count(data.usage?.output_tokens),
+				cachedTokens: count(data.usage?.cache_read_input_tokens),
+				cacheWriteTokens: count(data.usage?.cache_creation_input_tokens),
+				cost: null,
+			},
+		};
 	}
 }
 

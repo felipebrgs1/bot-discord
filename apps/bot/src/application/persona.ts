@@ -1,4 +1,4 @@
-import { MEMORY_GUIDANCE, MEMORY_LIMITS, memoryBlockText, type RepliedLine, turnText } from "@/domain/memory.ts";
+import { MEMORY_GUIDANCE, MEMORY_LIMITS, memoryBlockText, type RepliedLine, type TurnParts, turnParts, turnText } from "@/domain/memory.ts";
 import { DECISION_GUIDANCE } from "@/domain/verdict.ts";
 import type { MemoryStore } from "./ports/memory-store.ts";
 import type { MessageStore } from "./ports/message-store.ts";
@@ -13,14 +13,16 @@ export interface Turn {
 	text: string;
 	/** Mensagem a que esta responde (reply do Discord). */
 	repliedTo?: RepliedLine;
+	/** Conversa a dois (painel): a sessao ja tem tudo, sem conversa recente. */
+	direct?: boolean;
 }
 
 const RECENT_LIMIT = 15;
 
 /**
  * Prompt da sessao (soul + como usar a memoria + bloco do grupo: congelado na
- * criacao da sessao) e texto de cada turno (quem fala + bloco dela + conversa
- * recente).
+ * criacao da sessao) e cada turno em duas partes: a mensagem (quem fala) e o
+ * contexto que vale so nele (bloco de quem fala + conversa recente).
  */
 export class Persona {
 	private readonly souls: SoulStore;
@@ -40,12 +42,19 @@ export class Persona {
 			.join("\n\n");
 	}
 
-	turnText(turn: Turn): string {
+	turn(turn: Turn): TurnParts {
 		const memory = this.memories.read({ scope: "user", ownerId: turn.authorId });
-		const recent = this.messages
-			.sinceLastBotMessage(turn.channelId, RECENT_LIMIT + 1)
-			.filter((m) => m.messageId !== turn.messageId)
-			.slice(-RECENT_LIMIT);
-		return turnText({ ...turn, memory, recent });
+		const recent = turn.direct
+			? []
+			: this.messages
+					.latest(turn.channelId, RECENT_LIMIT + 1)
+					.filter((m) => m.messageId !== turn.messageId)
+					.slice(-RECENT_LIMIT);
+		return turnParts({ ...turn, memory, recent });
+	}
+
+	/** Turno inteiro num texto so, para sessao de uma pergunta (sem conversa onde guardar). */
+	turnText(turn: Turn): string {
+		return turnText(this.turn(turn));
 	}
 }

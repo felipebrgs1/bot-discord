@@ -86,6 +86,7 @@ describe("WebChat.send", () => {
 		await chat.send("s1", "e ai?", noEvents);
 		expect(messages.messages.map((m) => m.fromBot)).toEqual([false, true, false, true]);
 		expect(asked[1]?.text).toBe("[mensagem de painel (id dono)]\ne ai?");
+		expect(asked[1]?.context).toBe("");
 	});
 
 	it("erro do agente propaga e nao grava resposta", async () => {

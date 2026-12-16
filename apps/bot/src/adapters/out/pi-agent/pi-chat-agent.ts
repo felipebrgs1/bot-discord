@@ -142,7 +142,7 @@ export class PiChatAgent implements ChatAgent, ChatSessions {
 			);
 		try {
 			const images = request.images.map((i) => ({ type: "image" as const, data: i.data, mimeType: i.mimeType }));
-			const text = await this.opts.pool.ask(session, request.text, images);
+			const text = await this.opts.pool.ask(session, request.text, images, request.context);
 			report("success");
 			return text;
 		} catch (err) {

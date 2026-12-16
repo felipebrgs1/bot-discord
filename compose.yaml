@@ -1,0 +1,39 @@
+# Memoria do elmatadore (apps/brain): Postgres com pgvector e o servico Python.
+# Le o .env da raiz. Subir: `docker compose up -d --build`.
+name: elmatadore
+
+services:
+  db:
+    image: pgvector/pgvector:1.0.0-pg18
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: brain
+      POSTGRES_PASSWORD: ${BRAIN_DB_PASSWORD:?defina BRAIN_DB_PASSWORD no .env}
+      POSTGRES_DB: brain
+    volumes:
+      # Postgres 18 guarda os dados em /var/lib/postgresql/<versao>: o volume vai na pasta de cima.
+      - brain-db:/var/lib/postgresql
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U brain -d brain"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+
+  brain:
+    build: apps/brain
+    restart: unless-stopped
+    depends_on:
+      db:
+        condition: service_healthy
+    environment:
+      BRAIN_DATABASE_URL: postgresql+asyncpg://brain:${BRAIN_DB_PASSWORD}@db:5432/brain
+      BRAIN_API_KEY: ${BRAIN_API_KEY:?defina BRAIN_API_KEY no .env}
+      BRAIN_EMBEDDINGS_API_KEY: ${OPENROUTER_API_KEY:?defina OPENROUTER_API_KEY no .env}
+      BRAIN_EMBEDDINGS_MODEL: ${BRAIN_EMBEDDINGS_MODEL:-perplexity/pplx-embed-v2-context-0.6b}
+      BRAIN_EMBEDDINGS_DIMENSIONS: ${BRAIN_EMBEDDINGS_DIMENSIONS:-1024}
+    ports:
+      # So na propria maquina por padrao; nao exponha a porta crua na internet.
+      - "${BRAIN_BIND:-127.0.0.1}:${BRAIN_PORT:-8000}:8000"
+
+volumes:
+  brain-db:

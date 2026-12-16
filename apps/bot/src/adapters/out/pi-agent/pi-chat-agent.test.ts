@@ -64,6 +64,12 @@ describe("PiChatAgent", () => {
 		expect(fake.prompts[0]).toEqual(["oi", { images: [{ type: "image", data: "AAA", mimeType: "image/png" }] }]);
 	});
 
+	it("contexto do turno vai no prompt num bloco marcado, antes da mensagem", async () => {
+		const { fake, agent } = setup();
+		await agent.ask(request({ text: "[mensagem de Ana]\noi", context: "memória da Ana" }));
+		expect(fake.prompts[0]).toEqual(["<contexto-do-turno>\nmemória da Ana\n</contexto-do-turno>\n[mensagem de Ana]\noi", undefined]);
+	});
+
 	it("registra o turno com o delta de tokens e o modelo real", async () => {
 		const { metrics, agent } = setup(async (fake) => {
 			fake.tokens = { input: 130, output: 25, cacheRead: 7, cacheWrite: 0 };
