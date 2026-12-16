@@ -11,6 +11,7 @@ from pydantic import AwareDatetime, BaseModel, Field
 from brain.application.about_member import DEFAULT_FACT_LIMIT, AboutMember
 from brain.application.ingest import Ingest
 from brain.application.search import DEFAULT_LIMIT, Search
+from brain.application.turn_context import TurnContext, TurnContextRequest
 from brain.domain.episodes import Message
 
 MAX_BATCH = 500
@@ -93,7 +94,34 @@ class MemberFactsSearchOut(BaseModel):
 	facts: list[FactOut]
 
 
-def create_app(*, ingest: Ingest, search: Search, about: AboutMember, api_key: str) -> FastAPI:
+class ContextIn(BaseModel):
+	channel_id: str = Field(min_length=1)
+	author_id: str = Field(min_length=1)
+	text: str
+	replied_text: str | None = None
+	mentioned_ids: list[str] = Field(default_factory=list)
+	recent_message_ids: list[str] = Field(default_factory=list)
+	recent_texts: list[str] = Field(default_factory=list)
+
+
+class SectionOut(BaseModel):
+	kind: str
+	chars: int
+
+
+class ContextOut(BaseModel):
+	context: str
+	sections: list[SectionOut]
+
+
+def create_app(
+	*,
+	ingest: Ingest,
+	search: Search,
+	about: AboutMember,
+	turn_context: TurnContext,
+	api_key: str,
+) -> FastAPI:
 	app = FastAPI(title="elmatadore brain")
 	bearer = HTTPBearer(auto_error=False)
 
@@ -158,6 +186,24 @@ def create_app(*, ingest: Ingest, search: Search, about: AboutMember, api_key: s
 				)
 				for f in result.facts
 			],
+		)
+
+	@app.post("/v1/context", dependencies=protected)
+	async def build_context(body: ContextIn) -> ContextOut:  # pyright: ignore[reportUnusedFunction]
+		result = await turn_context.build(
+			TurnContextRequest(
+				channel_id=body.channel_id,
+				author_id=body.author_id,
+				text=body.text,
+				replied_text=body.replied_text,
+				mentioned_ids=tuple(body.mentioned_ids),
+				recent_message_ids=tuple(body.recent_message_ids),
+				recent_texts=tuple(body.recent_texts),
+			)
+		)
+		return ContextOut(
+			context=result.context,
+			sections=[SectionOut(kind=s.kind, chars=s.chars) for s in result.sections],
 		)
 
 	return app

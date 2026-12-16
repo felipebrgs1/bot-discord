@@ -413,6 +413,12 @@ export class DiscordGateway {
 					fromBot: ref.author.id === this.botUserId,
 				}
 			: undefined;
+		const mentionedIds =
+			typeof (m.mentions.users as { values?: () => Iterable<{ id: string; bot?: boolean }> }).values === "function"
+				? [...m.mentions.users.values()]
+						.filter((u) => !u.bot && u.id !== this.botUserId && u.id !== m.author.id)
+						.map((u) => u.id)
+				: [];
 		const incoming = {
 			channelId: m.channelId,
 			authorId: m.author.id,
@@ -421,6 +427,7 @@ export class DiscordGateway {
 			text,
 			images: downloaded,
 			repliedTo: repliedTo?.body ? repliedTo : undefined,
+			...(mentionedIds.length > 0 ? { mentionedIds } : {}),
 		};
 		if (!replies.submit(incoming, target)) {
 			logger.warn(`fila cheia canal=${m.channelId}: mensagem descartada`);

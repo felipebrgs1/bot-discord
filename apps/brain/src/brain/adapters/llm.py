@@ -5,6 +5,8 @@ from typing import Any, Literal
 
 import httpx
 from langchain_core.messages import BaseMessage, HumanMessage, SystemMessage
+from langchain_core.output_parsers import StrOutputParser
+from langchain_core.prompts import ChatPromptTemplate
 from langchain_core.runnables import Runnable
 from langchain_openai import ChatOpenAI
 from pydantic import BaseModel, Field, SecretStr
@@ -50,6 +52,16 @@ Para cada candidato (identificado por `candidate_index`), escolha exatamente uma
   Informe `target_fact_id` (um dos ids mostrados para aquele candidato) e o `statement` novo.
 
 Nunca invente `target_fact_id`: use apenas ids presentes nos fatos parecidos daquele candidato.
+"""
+
+PROFILE_SYSTEM_PROMPT = """\
+Você escreve um cartão de perfil curto sobre um membro de um grupo de Discord, em português.
+
+Regras:
+- Resuma em 1 ou 2 parágrafos curtos (no máximo {max_chars} caracteres), direto ao ponto, sem saudação nem título.
+- Fatos marcados como "(segundo outro membro)" devem continuar marcados como algo dito por outra pessoa.
+- Priorize gostos, opiniões, fatos e hábitos; relações e bordões entram por último só se sobrar espaço.
+- Não invente nada além dos fatos fornecidos.
 """
 
 
@@ -205,3 +217,37 @@ class OpenRouterFactReconciler:
 			)
 			for item in result.decisions
 		]
+
+
+class OpenRouterProfileWriter:
+	"""Cadeia LCEL simples (prompt | modelo | texto) para resumir os fatos de um membro."""
+
+	def __init__(
+		self,
+		*,
+		base_url: str,
+		model: str,
+		api_key: str,
+		http_async_client: httpx.AsyncClient | None = None,
+	) -> None:
+		prompt = ChatPromptTemplate.from_messages(
+			[
+				("system", PROFILE_SYSTEM_PROMPT),
+				("human", "Membro: {member_name}\n\nFatos ativos (em ordem de prioridade):\n{facts_list}"),
+			]
+		)
+		chat = _chat_model(base_url=base_url, model=model, api_key=api_key, http_async_client=http_async_client)
+		self._chain: Runnable[dict[str, object], str] = prompt | chat | StrOutputParser()  # pyright: ignore[reportUnknownVariableType]
+
+	async def write(self, *, member_name: str, facts: Sequence[Fact], max_chars: int = 600) -> str:
+		lines = [
+			f"- [{f.kind}] {f.statement}" + (" (segundo outro membro)" if f.source == "other" else "") for f in facts
+		]
+		text = await self._chain.ainvoke(
+			{
+				"member_name": member_name,
+				"facts_list": "\n".join(lines),
+				"max_chars": max_chars,
+			}
+		)
+		return text.strip()

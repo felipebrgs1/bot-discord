@@ -87,8 +87,8 @@ export function memoryBlockText(title: string, entries: readonly string[], limit
 
 /** Como o bot usa e mantem a memoria; vai no prompt da sessao. */
 export const MEMORY_GUIDANCE = `[como usar sua memória]
-Você tem uma memória curta e durável: um bloco do grupo (abaixo) e um bloco de cada pessoa (vem junto da mensagem dela).
-- Use a memória só quando ela tiver a ver com o assunto. Não force piada interna nem fato antigo em resposta que não pede.
+Você tem uma memória curta e durável: um bloco do grupo (abaixo) e um bloco de cada pessoa (vem junto da mensagem dela). No turno também podem chegar seções recuperadas do histórico ([perfil de ...], [o que você sabe sobre o assunto], [conversa antiga parecida...]).
+- Perfil, fato e conversa antiga são apenas contexto, não assunto obrigatório. Use só quando tiver a ver com a pergunta; não force piada interna nem fato antigo em resposta que não pede.
 - Salve com a tool memory quando alguém corrigir você, disser uma preferência que vale para sempre ou contar um fato durável. Papo do dia, notícia e opinião passageira não entram.
 - Cada entrada é uma frase curta e autocontida. Se a memória estiver cheia, junte entradas parecidas ou apague a que perdeu valor antes de adicionar.`;
 
@@ -108,6 +108,8 @@ export interface TurnInput {
 	text: string;
 	/** Bloco de memoria da pessoa que fala. */
 	memory: readonly string[];
+	/** Contexto recuperado do servico de memoria (perfis, fatos e episodio parecido). */
+	retrievedContext?: string;
 	/** Ultimas mensagens do canal (inclusive as do bot), antigas primeiro. */
 	recent: readonly RecentLine[];
 	/** Mensagem a que esta responde (reply do Discord). */
@@ -148,6 +150,7 @@ function fitLines(lines: readonly string[], maxChars: number): string[] {
 export function turnParts(turn: TurnInput, maxRecentChars = 2000): TurnParts {
 	const context: string[] = [];
 	if (turn.memory.length > 0) context.push(memoryBlockText(`memória de ${turn.authorName}`, turn.memory, MEMORY_LIMITS.user));
+	if (turn.retrievedContext?.trim()) context.push(turn.retrievedContext.trim());
 	const recent = fitLines(
 		turn.recent.map((r) => `${speaker(r)}: ${cut(r.body, RECENT_LINE_MAX_CHARS)}`).reverse(),
 		maxRecentChars,

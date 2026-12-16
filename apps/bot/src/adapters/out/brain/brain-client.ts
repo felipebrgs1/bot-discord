@@ -13,6 +13,7 @@ import type {
 	MemberKnowledge,
 } from "@/application/ports/member-knowledge.ts";
 import type { MessageFeed } from "@/application/ports/message-feed.ts";
+import type { TurnContext, TurnContextRequest } from "@/application/ports/turn-context.ts";
 import type { StoredMessage } from "@/domain/message.ts";
 
 export interface BrainClientOptions {
@@ -21,6 +22,8 @@ export interface BrainClientOptions {
 	apiKey: string;
 	http?: typeof fetch;
 	timeoutMs?: number;
+	/** Tempo limite curto para montar contexto do turno (padrao 1500 ms). */
+	contextTimeoutMs?: number;
 }
 
 interface SearchResponse {
@@ -31,7 +34,13 @@ interface FactsSearchResponse {
 	facts?: { kind: MemberFactKind; statement: string; source: MemberFactSource; observed_at: string }[];
 }
 
-export class BrainClient implements MessageFeed, EpisodeSearch, MemberKnowledge {
+interface ContextResponse {
+	context?: string;
+}
+
+const DEFAULT_CONTEXT_TIMEOUT_MS = 1_500;
+
+export class BrainClient implements MessageFeed, EpisodeSearch, MemberKnowledge, TurnContext {
 	private readonly opts: BrainClientOptions;
 
 	constructor(opts: BrainClientOptions) {
@@ -85,13 +94,33 @@ export class BrainClient implements MessageFeed, EpisodeSearch, MemberKnowledge 
 		}));
 	}
 
-	private async request(method: "GET" | "POST", path: string, body?: unknown): Promise<unknown> {
+	async build(request: TurnContextRequest): Promise<string> {
+		const data = (await this.request(
+			"POST",
+			"/v1/context",
+			{
+				channel_id: request.channelId,
+				author_id: request.authorId,
+				text: request.text,
+				...(request.repliedText ? { replied_text: request.repliedText } : {}),
+				...(request.mentionedIds && request.mentionedIds.length > 0 ? { mentioned_ids: request.mentionedIds } : {}),
+				...(request.recentMessageIds && request.recentMessageIds.length > 0
+					? { recent_message_ids: request.recentMessageIds }
+					: {}),
+				...(request.recentTexts && request.recentTexts.length > 0 ? { recent_texts: request.recentTexts } : {}),
+			},
+			this.opts.contextTimeoutMs ?? DEFAULT_CONTEXT_TIMEOUT_MS,
+		)) as ContextResponse;
+		return data.context ?? "";
+	}
+
+	private async request(method: "GET" | "POST", path: string, body?: unknown, timeoutMs?: number): Promise<unknown> {
 		const http = this.opts.http ?? fetch;
 		const res = await http(`${this.opts.baseUrl.replace(/\/$/, "")}${path}`, {
 			method,
 			headers: { "Content-Type": "application/json", Authorization: `Bearer ${this.opts.apiKey}` },
 			...(body === undefined ? {} : { body: JSON.stringify(body) }),
-			signal: AbortSignal.timeout(this.opts.timeoutMs ?? 15_000),
+			signal: AbortSignal.timeout(timeoutMs ?? this.opts.timeoutMs ?? 15_000),
 		});
 		if (!res.ok) throw new Error(`memória HTTP ${res.status}`);
 		return (await res.json()) as unknown;

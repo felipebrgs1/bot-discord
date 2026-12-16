@@ -108,7 +108,7 @@ export class WebChat {
 						swarmRequest,
 						await swarm.run(conversation, swarmRequest, (n, step) => events.step({ ...step, agent: n })),
 					);
-		const turn = persona.turn({
+		const turn = await persona.turn({
 			channelId: conversation,
 			authorId: webUser,
 			authorName: WEB_AUTHOR,

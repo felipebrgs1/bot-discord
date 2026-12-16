@@ -4,6 +4,7 @@ from .contracts import (
 	LearningQueueContract,
 	MemberDirectoryContract,
 	MessageLogContract,
+	ProfileStoreContract,
 )
 from .fakes import (
 	FakeEpisodeIndex,
@@ -11,6 +12,7 @@ from .fakes import (
 	FakeLearningQueue,
 	FakeMemberDirectory,
 	FakeMessageLog,
+	FakeProfileStore,
 )
 
 
@@ -37,3 +39,8 @@ class TestFakeLearningQueue(LearningQueueContract):
 class TestFakeMemberDirectory(MemberDirectoryContract):
 	async def make(self) -> FakeMemberDirectory:
 		return FakeMemberDirectory()
+
+
+class TestFakeProfileStore(ProfileStoreContract):
+	async def make(self) -> FakeProfileStore:
+		return FakeProfileStore()

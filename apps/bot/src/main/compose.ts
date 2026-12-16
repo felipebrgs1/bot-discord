@@ -149,7 +149,7 @@ export function compose(opts: ComposeOptions) {
 	const brain = env("BRAIN_URL") ? new BrainClient({ baseUrl: env("BRAIN_URL"), apiKey: env("BRAIN_API_KEY"), http }) : undefined;
 
 	// Casos de uso
-	const persona = new Persona(souls, memories, messages);
+	const persona = new Persona(souls, memories, messages, brain, log);
 	const memory = new AgentMemory(memories);
 	const games = new SearchGames(new SkidrowCatalog(fetcher));
 	// Imagem (conversa e /gerar): OpenRouter.

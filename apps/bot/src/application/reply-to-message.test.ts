@@ -212,7 +212,7 @@ describe("ReplyToMessage: fila por canal", () => {
 		};
 		replies.submit(msg({ text: "1" }), new FakeReplyTarget());
 		replies.submit(msg({ text: "2" }), new FakeReplyTarget());
-		await Promise.resolve();
+		await new Promise((r) => setTimeout(r, 0));
 		expect(order).toEqual(["inicio 1"]);
 		first.open();
 		await replies.idle();

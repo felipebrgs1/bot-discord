@@ -13,6 +13,7 @@ from brain.application.ports import (
 	MemberDirectory,
 	MemberEntry,
 	MessageLog,
+	ProfileStore,
 )
 from brain.domain.episodes import Episode
 from brain.domain.facts import (
@@ -39,6 +40,7 @@ class LearnFromEpisode:
 		members: MemberDirectory,
 		extractor: FactExtractor,
 		reconciler: FactReconciler,
+		profiles: ProfileStore | None = None,
 		new_id: Callable[[], str] = lambda: str(uuid.uuid4()),
 		similar_limit: int = SIMILAR_LIMIT,
 	) -> None:
@@ -46,6 +48,7 @@ class LearnFromEpisode:
 		self._members = members
 		self._extractor = extractor
 		self._reconciler = reconciler
+		self._profiles = profiles
 		self._new_id = new_id
 		self._similar_limit = similar_limit
 
@@ -109,6 +112,9 @@ class LearnFromEpisode:
 			await self._facts.set_status(fact_id, "superseded")
 		if to_save:
 			await self._facts.save(to_save)
+		if self._profiles is not None and to_save:
+			for subject_id in dict.fromkeys(f.subject_id for f in to_save):
+				await self._profiles.bump_facts_version(episode.channel_id, subject_id)
 		return len(to_save)
 
 	async def run(self, episode: Episode) -> int:

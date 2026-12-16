@@ -7,6 +7,7 @@ from typing import Protocol
 
 from brain.domain.episodes import Episode, Message
 from brain.domain.facts import Fact, FactCandidate, FactStatus, ReconcileDecision, ValidFactCandidate
+from brain.domain.profiles import Profile
 
 
 class MessageLog(Protocol):
@@ -54,6 +55,8 @@ class EpisodeHit:
 	transcript: str
 	score: float
 	"""Maior = mais relevante; so serve para ordenar."""
+	message_ids: tuple[str, ...] = ()
+	"""Ids das mensagens do episodio (para nao repetir conversa recente)."""
 
 
 class EpisodeIndex(Protocol):
@@ -178,3 +181,32 @@ class LearningQueue(Protocol):
 	async def fail(self, episode_key: str, error: str, *, max_attempts: int = 3) -> bool:
 		"""Incrementa tentativas; marca failed se atingiu max_attempts (devolve True), senao volta para pending."""
 		...
+
+
+@dataclass(frozen=True)
+class MemberFactsVersion:
+	channel_id: str
+	member_id: str
+	facts_version: int
+
+
+class ProfileStore(Protocol):
+	"""Cartoes de perfil por membro e versao dos fatos para saber quando regenerar."""
+
+	async def get(self, channel_id: str, member_id: str) -> Profile | None: ...
+
+	async def save(self, profile: Profile) -> None: ...
+
+	async def bump_facts_version(self, channel_id: str, member_id: str) -> int:
+		"""Sobe a versao de fatos do membro (chamado quando fato e gravado ou trocado)."""
+		...
+
+	async def members_needing_refresh(self) -> list[MemberFactsVersion]:
+		"""Membros cujo facts_version passou do que o cartao atual ja viu."""
+		...
+
+
+class ProfileWriter(Protocol):
+	"""Resume os fatos ativos de um membro num cartao curto."""
+
+	async def write(self, *, member_name: str, facts: Sequence[Fact], max_chars: int = 600) -> str: ...

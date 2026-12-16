@@ -13,9 +13,18 @@ from langchain_postgres.v2.hybrid_search_config import HybridSearchConfig, recip
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncEngine
 
-from brain.application.ports import EpisodeHit, EpisodeQuery, FactHit, FactQuery, LearningJob, MemberEntry
+from brain.application.ports import (
+	EpisodeHit,
+	EpisodeQuery,
+	FactHit,
+	FactQuery,
+	LearningJob,
+	MemberEntry,
+	MemberFactsVersion,
+)
 from brain.domain.episodes import Episode, Message
 from brain.domain.facts import Fact, FactKind, FactSource, FactStatus
+from brain.domain.profiles import Profile
 
 # Append-only: mudou o esquema, entra uma versao nova no fim.
 MIGRATIONS: list[tuple[int, str, list[str]]] = [
@@ -71,6 +80,30 @@ MIGRATIONS: list[tuple[int, str, list[str]]] = [
 				names TEXT[] NOT NULL,
 				last_seen TIMESTAMPTZ NOT NULL,
 				PRIMARY KEY (channel_id, author_id)
+			)
+			""",
+		],
+	),
+	(
+		3,
+		"member_profiles",
+		[
+			"""
+			CREATE TABLE member_fact_versions (
+				channel_id TEXT NOT NULL,
+				member_id TEXT NOT NULL,
+				facts_version INTEGER NOT NULL DEFAULT 0,
+				PRIMARY KEY (channel_id, member_id)
+			)
+			""",
+			"""
+			CREATE TABLE member_profiles (
+				channel_id TEXT NOT NULL,
+				member_id TEXT NOT NULL,
+				body TEXT NOT NULL,
+				facts_version INTEGER NOT NULL,
+				updated_at TIMESTAMPTZ NOT NULL,
+				PRIMARY KEY (channel_id, member_id)
 			)
 			""",
 		],
@@ -432,6 +465,8 @@ def _document(episode: Episode) -> Document:
 			"last_seq": episode.last_seq,
 			# Texto com delimitador dos dois lados: "quem falou" vira um LIKE sem falso positivo de prefixo.
 			"participants": "|" + "|".join(episode.participants) + "|",
+			# Fica no langchain_metadata (JSONB): permite deduplicar episodios ja presentes na conversa recente.
+			"message_ids": [m.message_id for m in episode.messages],
 		},
 	)
 
@@ -496,6 +531,7 @@ class PgEpisodeIndex:
 				ended_at=datetime.fromtimestamp(document.metadata["ended_at"], UTC),
 				transcript=document.page_content,
 				score=float(score),
+				message_ids=tuple(document.metadata.get("message_ids") or ()),
 			)
 			for document, score in found
 		]
@@ -671,3 +707,82 @@ class PgFactStore:
 			)
 			for document, score in found
 		]
+
+
+class PgProfileStore:
+	def __init__(self, engine: AsyncEngine) -> None:
+		self._engine = engine
+
+	async def get(self, channel_id: str, member_id: str) -> Profile | None:
+		async with self._engine.connect() as conn:
+			row = (
+				await conn.execute(
+					text(
+						"SELECT channel_id, member_id, body, facts_version, updated_at "
+						"FROM member_profiles WHERE channel_id = :channel_id AND member_id = :member_id"
+					),
+					{"channel_id": channel_id, "member_id": member_id},
+				)
+			).first()
+		if row is None:
+			return None
+		return Profile(
+			channel_id=row.channel_id,
+			member_id=row.member_id,
+			body=row.body,
+			facts_version=row.facts_version,
+			updated_at=row.updated_at.astimezone(UTC),
+		)
+
+	async def save(self, profile: Profile) -> None:
+		async with self._engine.begin() as conn:
+			await conn.execute(
+				text(
+					"INSERT INTO member_profiles (channel_id, member_id, body, facts_version, updated_at) "
+					"VALUES (:channel_id, :member_id, :body, :facts_version, :updated_at) "
+					"ON CONFLICT (channel_id, member_id) DO UPDATE SET "
+					"body = EXCLUDED.body, facts_version = EXCLUDED.facts_version, updated_at = EXCLUDED.updated_at"
+				),
+				{
+					"channel_id": profile.channel_id,
+					"member_id": profile.member_id,
+					"body": profile.body,
+					"facts_version": profile.facts_version,
+					"updated_at": profile.updated_at,
+				},
+			)
+
+	async def bump_facts_version(self, channel_id: str, member_id: str) -> int:
+		async with self._engine.begin() as conn:
+			result = await conn.execute(
+				text(
+					"INSERT INTO member_fact_versions (channel_id, member_id, facts_version) "
+					"VALUES (:channel_id, :member_id, 1) "
+					"ON CONFLICT (channel_id, member_id) DO UPDATE "
+					"SET facts_version = member_fact_versions.facts_version + 1 "
+					"RETURNING facts_version"
+				),
+				{"channel_id": channel_id, "member_id": member_id},
+			)
+			return int(result.scalar_one())
+
+	async def members_needing_refresh(self) -> list[MemberFactsVersion]:
+		async with self._engine.connect() as conn:
+			rows = await conn.execute(
+				text(
+					"SELECT v.channel_id, v.member_id, v.facts_version "
+					"FROM member_fact_versions v "
+					"LEFT JOIN member_profiles p "
+					"  ON p.channel_id = v.channel_id AND p.member_id = v.member_id "
+					"WHERE v.facts_version > COALESCE(p.facts_version, 0) "
+					"ORDER BY v.channel_id, v.member_id"
+				)
+			)
+			return [
+				MemberFactsVersion(
+					channel_id=row.channel_id,
+					member_id=row.member_id,
+					facts_version=row.facts_version,
+				)
+				for row in rows
+			]

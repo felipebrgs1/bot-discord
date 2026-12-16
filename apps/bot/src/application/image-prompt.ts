@@ -11,7 +11,7 @@ export interface ImagePromptDeps {
 	/** Soul + memoria do grupo (Persona). */
 	systemPromptFor: (channelId: string) => string;
 	/** Quem pediu, o que o bot sabe dela e conversa recente (Persona). */
-	turnText: (turn: Turn) => string;
+	turnText: (turn: Turn) => Promise<string> | string;
 }
 
 export class ImagePromptWriter {
@@ -27,7 +27,7 @@ export class ImagePromptWriter {
 		try {
 			const prompt = await agents.run({
 				instructions: [IMAGE_PROMPT_INSTRUCTIONS, systemPromptFor(turn.channelId)].filter(Boolean).join("\n\n"),
-				text: turnText(turn),
+				text: await turnText(turn),
 				tools: false,
 				conversationId: turn.channelId,
 			});

@@ -7,9 +7,18 @@ from brain.adapters.api import create_app
 from brain.application.about_member import AboutMember
 from brain.application.ingest import Ingest
 from brain.application.search import Search
+from brain.application.turn_context import TurnContext
 from brain.domain.facts import Fact
+from brain.domain.profiles import Profile
 
-from .fakes import FakeClock, FakeEpisodeIndex, FakeFactStore, FakeMemberDirectory, FakeMessageLog
+from .fakes import (
+	FakeClock,
+	FakeEpisodeIndex,
+	FakeFactStore,
+	FakeMemberDirectory,
+	FakeMessageLog,
+	FakeProfileStore,
+)
 from .helpers import later
 
 AUTH = {"Authorization": "Bearer segredo"}
@@ -29,19 +38,29 @@ def wire(n: int, minute: float, body: str, author: str = "bruno") -> dict[str, o
 
 
 @pytest.fixture
-async def stores() -> tuple[FakeMessageLog, FakeEpisodeIndex, FakeFactStore, FakeMemberDirectory, FakeClock]:
-	return FakeMessageLog(), FakeEpisodeIndex(), FakeFactStore(), FakeMemberDirectory(), FakeClock(later(600))
+async def stores() -> tuple[
+	FakeMessageLog, FakeEpisodeIndex, FakeFactStore, FakeMemberDirectory, FakeProfileStore, FakeClock
+]:
+	return (
+		FakeMessageLog(),
+		FakeEpisodeIndex(),
+		FakeFactStore(),
+		FakeMemberDirectory(),
+		FakeProfileStore(),
+		FakeClock(later(600)),
+	)
 
 
 @pytest.fixture
 async def client(
-	stores: tuple[FakeMessageLog, FakeEpisodeIndex, FakeFactStore, FakeMemberDirectory, FakeClock],
+	stores: tuple[FakeMessageLog, FakeEpisodeIndex, FakeFactStore, FakeMemberDirectory, FakeProfileStore, FakeClock],
 ) -> AsyncIterator[AsyncClient]:
-	log, index, facts, members, clock = stores
+	log, index, facts, members, profiles, clock = stores
 	app = create_app(
 		ingest=Ingest(log, index, clock, members=members),
 		search=Search(index, clock),
 		about=AboutMember(facts=facts, members=members),
+		turn_context=TurnContext(profiles=profiles, facts=facts, episodes=index, members=members),
 		api_key="segredo",
 	)
 	async with AsyncClient(transport=ASGITransport(app=app), base_url="http://brain") as http:
@@ -122,9 +141,9 @@ async def test_lista_membros_do_canal_e_exige_chave(client: AsyncClient):
 
 async def test_busca_fatos_do_membro_por_nome_e_query(
 	client: AsyncClient,
-	stores: tuple[FakeMessageLog, FakeEpisodeIndex, FakeFactStore, FakeMemberDirectory, FakeClock],
+	stores: tuple[FakeMessageLog, FakeEpisodeIndex, FakeFactStore, FakeMemberDirectory, FakeProfileStore, FakeClock],
 ):
-	_, _, facts, _, _ = stores
+	_, _, facts, _, _, _ = stores
 	await client.post("/v1/messages", headers=AUTH, json={"messages": [wire(1, 0, "oi", "bruno")]})
 	await facts.save(
 		[
@@ -164,3 +183,38 @@ async def test_busca_fatos_do_membro_por_nome_e_query(
 			}
 		],
 	}
+
+
+async def test_contexto_do_turno_devolve_texto_e_secoes_com_autenticacao(
+	client: AsyncClient,
+	stores: tuple[FakeMessageLog, FakeEpisodeIndex, FakeFactStore, FakeMemberDirectory, FakeProfileStore, FakeClock],
+):
+	_, _, _, _, profiles, _ = stores
+	await client.post(
+		"/v1/messages",
+		headers=AUTH,
+		json={"messages": [wire(1, 0, "oi", "ana"), wire(2, 1, "oi", "bruno")]},
+	)
+	await profiles.save(Profile("c1", "id-ana", "Joga Terraria às sextas.", 1, later(0)))
+	await profiles.save(Profile("c1", "id-bruno", "Largou Elden Ring no segundo chefe.", 1, later(0)))
+
+	assert (
+		await client.post("/v1/context", json={"channel_id": "c1", "author_id": "id-ana", "text": "oi"})
+	).status_code == 401
+
+	response = await client.post(
+		"/v1/context",
+		headers=AUTH,
+		json={
+			"channel_id": "c1",
+			"author_id": "id-ana",
+			"text": "o Bruno vai gostar?",
+			"mentioned_ids": ["id-bruno"],
+			"recent_message_ids": ["m1", "m2"],
+		},
+	)
+	assert response.status_code == 200
+	data = response.json()
+	assert "[perfil de Ana]\nJoga Terraria às sextas." in data["context"]
+	assert "[perfil de Bruno, citado na mensagem]\nLargou Elden Ring no segundo chefe." in data["context"]
+	assert [s["kind"] for s in data["sections"]] == ["speaker_profile", "mentioned_profile"]

@@ -292,6 +292,25 @@ describe("mensagem", () => {
 		expect(turns.map((t) => t.authorName)).toEqual(["Ana G", "ana"]);
 	});
 
+	it("mencoes do Discord chegam ao servico como ids (sem bots nem o proprio autor)", async () => {
+		const { turns, receive } = setup();
+		const users = new Map([
+			["bot", { id: "bot", bot: true }],
+			["u1", { id: "u1", bot: false }],
+			["u2", { id: "u2", bot: false }],
+			["u3", { id: "u3", bot: false }],
+		]);
+		await receive(
+			message({
+				id: "m10",
+				content: "<@bot> o <@u2> e o <@u3> vão jogar?",
+				cleanContent: "@bot o @Bruno e o @Caio vão jogar?",
+				mentions: { users, has: (id: string) => users.has(id) },
+			}).m,
+		);
+		expect(turns[0]?.mentionedIds).toEqual(["u2", "u3"]);
+	});
+
 	it("toda mensagem elegivel vai pro historico, com marca de imagem", async () => {
 		const { messages, receive } = setup();
 		await receive(message({ id: "m7", content: "olha", reference: { messageId: "m6" }, ...photo("https://cdn/a.png") }).m);

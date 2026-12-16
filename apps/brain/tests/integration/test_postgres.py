@@ -9,6 +9,7 @@ from brain.adapters.postgres import (
 	PgLearningQueue,
 	PgMemberDirectory,
 	PgMessageLog,
+	PgProfileStore,
 	migrate,
 )
 
@@ -18,6 +19,7 @@ from ..contracts import (
 	LearningQueueContract,
 	MemberDirectoryContract,
 	MessageLogContract,
+	ProfileStoreContract,
 )
 
 pytestmark = pytest.mark.integration
@@ -84,6 +86,17 @@ class TestPgMemberDirectory(MemberDirectoryContract):
 		async with self.engine.begin() as conn:
 			await conn.execute(text("TRUNCATE members"))
 		return PgMemberDirectory(self.engine)
+
+
+class TestPgProfileStore(ProfileStoreContract):
+	@pytest.fixture(autouse=True)
+	def _engine(self, engine: AsyncEngine) -> None:
+		self.engine = engine
+
+	async def make(self) -> PgProfileStore:
+		async with self.engine.begin() as conn:
+			await conn.execute(text("TRUNCATE member_profiles, member_fact_versions"))
+		return PgProfileStore(self.engine)
 
 
 async def test_migrar_de_novo_nao_quebra_nem_perde_dado(engine: AsyncEngine):

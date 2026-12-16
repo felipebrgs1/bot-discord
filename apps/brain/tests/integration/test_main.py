@@ -8,7 +8,7 @@ from brain.domain.facts import FactCandidate, ReconcileDecision
 from brain.main import compose
 from brain.settings import Settings
 
-from ..fakes import FakeFactExtractor, FakeFactReconciler
+from ..fakes import FakeFactExtractor, FakeFactReconciler, FakeProfileWriter
 from ..helpers import later
 
 pytestmark = pytest.mark.integration
@@ -69,15 +69,22 @@ async def test_fluxo_completo_extrai_fatos_pela_fila_e_responde_por_nome_sem_dup
 		[ReconcileDecision(candidate_index=0, action="add")],
 		[ReconcileDecision(candidate_index=0, action="noop")],
 	]
+	writer = FakeProfileWriter()
 	composed = await compose(
 		settings,
 		embeddings=DeterministicFakeEmbedding(size=32),
 		extractor=extractor,
 		reconciler=reconciler,
+		profile_writer=writer,
 	)
 	try:
 		async with composed.engine.begin() as conn:
-			await conn.execute(text("TRUNCATE messages, channel_progress, episodes, facts, learning_jobs, members"))
+			await conn.execute(
+				text(
+					"TRUNCATE messages, channel_progress, episodes, facts, "
+					"learning_jobs, members, member_profiles, member_fact_versions"
+				)
+			)
 		auth = {"Authorization": f"Bearer {KEY}"}
 		wire = [
 			{
@@ -114,6 +121,23 @@ async def test_fluxo_completo_extrai_fatos_pela_fila_e_responde_por_nome_sem_dup
 			assert [f["statement"] for f in data["facts"]] == [
 				"Bruno acha Elden Ring difícil demais e largou no segundo chefe."
 			]
+
+			assert composed.refresh_profiles is not None
+			assert await composed.refresh_profiles.run() == 1
+			ctx_res = await http.post(
+				"/v1/context",
+				headers=auth,
+				json={
+					"channel_id": "c1",
+					"author_id": "id-ana",
+					"text": "o Bruno vai gostar desse soulslike?",
+				},
+			)
+			assert ctx_res.status_code == 200
+			ctx_data = ctx_res.json()
+			assert "[perfil de Bruno, citado na mensagem]" in ctx_data["context"]
+			assert "Elden Ring" in ctx_data["context"]
+			assert any(s["kind"] == "mentioned_profile" for s in ctx_data["sections"])
 	finally:
 		await composed.engine.dispose()
 

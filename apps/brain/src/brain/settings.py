@@ -33,3 +33,5 @@ class Settings(BaseSettings):
 	"""Pausa do worker quando a fila de aprendizado esta vazia."""
 	learn_max_attempts: int = 3
 	"""Tentativas na fila antes de marcar o episodio como falho."""
+	profile_refresh_interval_minutes: int = 30
+	"""Intervalo minimo entre regeneracoes do cartao de perfil de um mesmo membro."""

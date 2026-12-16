@@ -26,6 +26,8 @@ export interface IncomingMessage {
 	images: readonly ImageData[];
 	/** Mensagem a que esta responde (reply do Discord). */
 	repliedTo?: RepliedLine;
+	/** Ids de usuarios mencionados na mensagem (Discord). */
+	mentionedIds?: readonly string[];
 }
 
 /** Onde a resposta vai parar; implementado pelo adapter de entrada. */
@@ -48,7 +50,7 @@ export interface ReplyDeps {
 	/** Soul + memoria do grupo (Persona): vale na criacao da sessao do canal. */
 	systemPromptFor: (channelId: string) => string;
 	/** Turno: a mensagem (quem fala) e o contexto que vale so nele: o que o bot sabe dela, conversa recente (Persona). */
-	turn: (turn: Turn) => TurnParts;
+	turn: (turn: Turn) => Promise<TurnParts> | TurnParts;
 	/** Blocos que as tools guardaram para o canal durante o turno (vereditos); vao no fim da resposta. */
 	appendix?: (channelId: string) => readonly string[];
 	/** Decisao tomada antes do agente (questao de multipla escolha); nota que entra no turno. */
@@ -117,10 +119,10 @@ export class ReplyToMessage {
 		logger.info(`resposta canal=${message.channelId} role=${role} len=${message.text.length}`);
 		try {
 			const systemPrompt = this.deps.systemPromptFor(message.channelId);
-			const turn = this.deps.turn(message);
 			// Sobra de turno que falhou nao pode colar nesta resposta.
 			this.deps.appendix?.(message.channelId);
 			const reply = await target.whileWorking(async () => {
+				const turn = await this.deps.turn(message);
 				const note = await this.deps.prejudge?.(message.channelId, message.text);
 				return agent.ask({
 					channelId: message.channelId,

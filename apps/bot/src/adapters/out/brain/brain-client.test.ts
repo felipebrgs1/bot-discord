@@ -14,7 +14,7 @@ interface Call {
 function fakeBrain(key = "segredo") {
 	const stored = new Map<string, { channel_id: string; seq: number }>();
 	const calls: Call[] = [];
-	const state = { hits: [] as unknown[], facts: [] as unknown[] };
+	const state = { hits: [] as unknown[], facts: [] as unknown[], context: "" };
 	const json = (status: number, body: unknown) => new Response(JSON.stringify(body), { status });
 	const http = (async (url: string | URL | Request, init?: RequestInit) => {
 		const path = new URL(String(url)).pathname;
@@ -37,6 +37,9 @@ function fakeBrain(key = "segredo") {
 		if (path === "/v1/search" && method === "POST") return json(200, { hits: state.hits });
 		if (path === "/v1/members/facts/search" && method === "POST") {
 			return json(200, { subject_id: "id-bruno", display_name: "Bruno", facts: state.facts });
+		}
+		if (path === "/v1/context" && method === "POST") {
+			return json(200, { context: state.context, sections: [] });
 		}
 		return json(404, { detail: "Not Found" });
 	}) as typeof fetch;
@@ -176,5 +179,47 @@ describe("BrainClient como MemberKnowledge", () => {
 		const brain = fakeBrain();
 		await client(brain).facts({ channelId: "c1", member: "Bruno", limit: 8 });
 		expect(brain.calls[0]?.body).toEqual({ channel_id: "c1", member: "Bruno", limit: 8 });
+	});
+});
+
+describe("BrainClient como TurnContext", () => {
+	it("traduz o turno para /v1/context e devolve o contexto montado", async () => {
+		const brain = fakeBrain();
+		brain.state.context = "[perfil de Bruno, citado na mensagem]\nLargou Elden Ring.";
+		const text = await client(brain).build({
+			channelId: "c1",
+			authorId: "u1",
+			text: "o Bruno vai gostar?",
+			repliedText: "olha esse soulslike",
+			mentionedIds: ["u2"],
+			recentMessageIds: ["m1", "m2"],
+			recentTexts: ["Bruno: oi"],
+		});
+		expect(text).toBe("[perfil de Bruno, citado na mensagem]\nLargou Elden Ring.");
+		expect(brain.calls).toEqual([
+			{
+				method: "POST",
+				path: "/v1/context",
+				auth: "Bearer segredo",
+				body: {
+					channel_id: "c1",
+					author_id: "u1",
+					text: "o Bruno vai gostar?",
+					replied_text: "olha esse soulslike",
+					mentioned_ids: ["u2"],
+					recent_message_ids: ["m1", "m2"],
+					recent_texts: ["Bruno: oi"],
+				},
+			},
+		]);
+	});
+
+	it("estouro do tempo limite curto vira erro", async () => {
+		const http = (async (_url: string | URL | Request, init?: RequestInit) =>
+			await new Promise<Response>((_resolve, reject) => {
+				init?.signal?.addEventListener("abort", () => reject(init.signal?.reason ?? new Error("aborted")));
+			})) as unknown as typeof fetch;
+		const slow = new BrainClient({ baseUrl: "http://brain.test", apiKey: "k", http, contextTimeoutMs: 20 });
+		await expect(slow.build({ channelId: "c1", authorId: "u1", text: "oi" })).rejects.toThrow();
 	});
 });

@@ -12,9 +12,11 @@ from brain.application.ports import (
 	LearningQueue,
 	MemberDirectory,
 	MessageLog,
+	ProfileStore,
 )
 from brain.domain.episodes import Episode, segment
 from brain.domain.facts import Fact
+from brain.domain.profiles import Profile
 
 from .helpers import later, msg
 
@@ -276,3 +278,31 @@ class MemberDirectoryContract(ABC):
 		assert by_id is not None and by_id.author_id == "id-bruno"
 		assert await directory.resolve("c1", "elmatadore") is None
 		assert await directory.resolve("c2", "bruno") is None
+
+
+class ProfileStoreContract(ABC):
+	@abstractmethod
+	async def make(self) -> ProfileStore: ...
+
+	async def test_sobe_versao_salva_cartao_e_lista_so_quem_precisa_regenerar(self):
+		store = await self.make()
+		assert await store.get("c1", "id-bruno") is None
+		assert await store.members_needing_refresh() == []
+
+		assert await store.bump_facts_version("c1", "id-bruno") == 1
+		assert await store.bump_facts_version("c1", "id-ana") == 1
+		stale = await store.members_needing_refresh()
+		assert {(s.channel_id, s.member_id, s.facts_version) for s in stale} == {
+			("c1", "id-bruno", 1),
+			("c1", "id-ana", 1),
+		}
+
+		card = Profile("c1", "id-bruno", "Bruno largou Elden Ring.", 1, later(10))
+		await store.save(card)
+		assert await store.get("c1", "id-bruno") == card
+		stale_after = await store.members_needing_refresh()
+		assert [(s.channel_id, s.member_id, s.facts_version) for s in stale_after] == [("c1", "id-ana", 1)]
+
+		assert await store.bump_facts_version("c1", "id-bruno") == 2
+		stale_again = await store.members_needing_refresh()
+		assert {(s.member_id, s.facts_version) for s in stale_again} == {("id-bruno", 2), ("id-ana", 1)}

@@ -205,6 +205,89 @@ describe("compose", () => {
 		app.db.close();
 	});
 
+	it("com BRAIN_URL: contexto do turno no Discord chega do /v1/context com mencoes e cai para o bloco se o servico falhar", async () => {
+		const handlers: Record<string, (m: unknown) => void> = {};
+		const client = {
+			...fakeDiscord([]).client,
+			once: (e: string, h: (m: unknown) => void) => void (handlers[e] = h),
+			on: (e: string, h: (m: unknown) => void) => void (handlers[e] = h),
+			guilds: { fetch: async () => ({ commands: { set: async () => undefined } }) },
+		};
+		const contextCalls: unknown[] = [];
+		const http = (async (url: string | URL | Request, init?: RequestInit) => {
+			const path = new URL(String(url)).pathname;
+			if (path === "/v1/context") {
+				contextCalls.push(JSON.parse(String(init?.body)));
+				return new Response(
+					JSON.stringify({
+						context: "[perfil de Bruno, citado na mensagem]\nLargou Elden Ring no segundo chefe.",
+						sections: [{ kind: "mentioned_profile", chars: 73 }],
+					}),
+				);
+			}
+			return new Response("{}", { status: 404 });
+		}) as typeof fetch;
+		const seenPrompts: string[] = [];
+		const recording: SessionFactory = {
+			async create() {
+				return {
+					prompt: async (text: string) => void seenPrompts.push(text),
+					waitForIdle: async () => undefined,
+					getLastAssistantText: () => "não vai gostar não",
+					getSessionStats: () => ({ tokens: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 }, cost: 0 }),
+					dispose: () => undefined,
+				} as unknown as AgentSession;
+			},
+			dispose: () => undefined,
+		};
+		const root = rootWith("sou um bot");
+		const app = compose({
+			dbPath: ":memory:",
+			root,
+			webDir: join(root, "dist"),
+			cwd: "/tmp",
+			env: { DISCORD_TOKEN: "tok", DASHBOARD_PORT: "0", BRAIN_URL: "http://brain.test:8000", BRAIN_API_KEY: "chave-do-servico" },
+			sessionFactory: recording,
+			workerFactory: fakeWorkers,
+			http,
+			discordClient: client as never,
+		});
+		app.config.set("discord", { guild_id: "g1", channel_ids: ["c1"], admin_ids: [] });
+		const stop = await app.start();
+		handlers["clientReady"]?.({ user: { id: "bot", tag: "bot#1" } });
+		const users = new Map([
+			["bot", { id: "bot", bot: true }],
+			["u2", { id: "u2", bot: false }],
+		]);
+		const replies: string[] = [];
+		handlers["messageCreate"]?.({
+			id: "m1",
+			guildId: "g1",
+			channelId: "c1",
+			author: { id: "u1", username: "ana", bot: false, system: false },
+			webhookId: null,
+			content: "<@bot> o <@u2> vai gostar desse soulslike?",
+			cleanContent: "@bot o @Bruno vai gostar desse soulslike?",
+			mentions: { users, has: (id: string) => users.has(id) },
+			attachments: new Map(),
+			stickers: new Map(),
+			reply: async (text: string) => void replies.push(text),
+			channel: { messages: { cache: new Map() }, sendTyping: async () => undefined, send: async () => undefined },
+		});
+		await new Promise((r) => setTimeout(r, 50));
+		await stop();
+		expect(contextCalls).toEqual([
+			{
+				channel_id: "c1",
+				author_id: "u1",
+				text: "@bot o @Bruno vai gostar desse soulslike?",
+				mentioned_ids: ["u2"],
+			},
+		]);
+		expect(seenPrompts[0]).toContain("[perfil de Bruno, citado na mensagem]\nLargou Elden Ring no segundo chefe.");
+		expect(replies).toEqual(["não vai gostar não"]);
+	});
+
 	it("sem BRAIN_URL nao ha envio a memoria e search_history busca so no SQLite", async () => {
 		const app = build();
 		expect(app.memoryFeed).toBeUndefined();

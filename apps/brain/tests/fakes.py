@@ -1,5 +1,6 @@
 """Fakes das portas, escritos a mao. As suites de contrato garantem que nao mentem."""
 
+import re
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, replace
 from datetime import datetime
@@ -11,9 +12,11 @@ from brain.application.ports import (
 	FactQuery,
 	LearningJob,
 	MemberEntry,
+	MemberFactsVersion,
 )
 from brain.domain.episodes import Episode, Message
 from brain.domain.facts import Fact, FactCandidate, FactStatus, ReconcileDecision, ValidFactCandidate
+from brain.domain.profiles import Profile
 
 
 class FakeMessageLog:
@@ -65,7 +68,9 @@ class FakeEpisodeIndex:
 			self.episodes[episode.key] = episode
 
 	async def search(self, query: EpisodeQuery) -> list[EpisodeHit]:
-		words = [w for w in query.text.lower().split() if w]
+		if self.failing:
+			raise RuntimeError("busca de episodios fora do ar")
+		words = re.findall(r"\w+", query.text.casefold())
 		hits: list[EpisodeHit] = []
 		for episode in self.episodes.values():
 			if episode.channel_id != query.channel_id:
@@ -84,6 +89,7 @@ class FakeEpisodeIndex:
 						ended_at=episode.ended_at,
 						transcript=episode.transcript,
 						score=float(score),
+						message_ids=tuple(m.message_id for m in episode.messages),
 					)
 				)
 		return sorted(hits, key=lambda h: (-h.score, h.started_at))[: query.limit]
@@ -168,7 +174,7 @@ class FakeFactStore:
 		return sorted(items, key=lambda f: (-f.observed_at.timestamp(), f.id))[:limit]
 
 	async def search(self, query: FactQuery) -> list[FactHit]:
-		words = [w for w in query.text.casefold().split() if w]
+		words = re.findall(r"\w+", query.text.casefold())
 		hits: list[FactHit] = []
 		for fact in self.facts.values():
 			if fact.channel_id != query.channel_id or fact.subject_id != query.subject_id or fact.status != "active":
@@ -270,6 +276,43 @@ class FakeFactReconciler:
 		if self.decisions:
 			return self.decisions.pop(0)
 		return [ReconcileDecision(candidate_index=i, action="add") for i in range(len(candidates))]
+
+
+class FakeProfileStore:
+	def __init__(self) -> None:
+		self.profiles: dict[tuple[str, str], Profile] = {}
+		self.versions: dict[tuple[str, str], int] = {}
+
+	async def get(self, channel_id: str, member_id: str) -> Profile | None:
+		return self.profiles.get((channel_id, member_id))
+
+	async def save(self, profile: Profile) -> None:
+		self.profiles[(profile.channel_id, profile.member_id)] = profile
+
+	async def bump_facts_version(self, channel_id: str, member_id: str) -> int:
+		key = (channel_id, member_id)
+		self.versions[key] = self.versions.get(key, 0) + 1
+		return self.versions[key]
+
+	async def members_needing_refresh(self) -> list[MemberFactsVersion]:
+		stale: list[MemberFactsVersion] = []
+		for (channel_id, member_id), version in sorted(self.versions.items()):
+			existing = self.profiles.get((channel_id, member_id))
+			if existing is None or existing.facts_version < version:
+				stale.append(MemberFactsVersion(channel_id=channel_id, member_id=member_id, facts_version=version))
+		return stale
+
+
+class FakeProfileWriter:
+	def __init__(self) -> None:
+		self.calls: list[tuple[str, list[Fact]]] = []
+		self.failing = False
+
+	async def write(self, *, member_name: str, facts: Sequence[Fact], max_chars: int = 600) -> str:
+		self.calls.append((member_name, list(facts)))
+		if self.failing:
+			raise RuntimeError("escritor fora do ar")
+		return " ".join(f.statement for f in facts)[:max_chars]
 
 
 class FakeClock:
