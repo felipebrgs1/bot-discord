@@ -31,6 +31,7 @@ services:
       BRAIN_EMBEDDINGS_API_KEY: ${OPENROUTER_API_KEY:?defina OPENROUTER_API_KEY no .env}
       BRAIN_EMBEDDINGS_MODEL: ${BRAIN_EMBEDDINGS_MODEL:-perplexity/pplx-embed-v2-context-0.6b}
       BRAIN_EMBEDDINGS_DIMENSIONS: ${BRAIN_EMBEDDINGS_DIMENSIONS:-1024}
+      BRAIN_CHAT_MODEL: ${BRAIN_CHAT_MODEL:-z-ai/glm-5.3-flash}
     ports:
       # So na propria maquina por padrao; nao exponha a porta crua na internet.
       - "${BRAIN_BIND:-127.0.0.1}:${BRAIN_PORT:-8000}:8000"

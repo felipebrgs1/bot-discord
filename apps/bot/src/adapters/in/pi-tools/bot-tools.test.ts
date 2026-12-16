@@ -1,5 +1,6 @@
 import { describe, expect, it } from "bun:test";
 import type { ToolDefinition } from "@earendil-works/pi-coding-agent";
+import { AboutMember } from "@/application/about-member.ts";
 import { AgentMemory } from "@/application/agent-memory.ts";
 import { Decide } from "@/application/decide.ts";
 import { DownloadMedia } from "@/application/download-media.ts";
@@ -11,15 +12,17 @@ import { SearchGames } from "@/application/search-games.ts";
 import { WebResearch } from "@/application/web-research.ts";
 import { FakeClock } from "@/test-support/fakes/clock.ts";
 import { FakeLogger } from "@/test-support/fakes/logger.ts";
+import { FakeMemberKnowledge } from "@/test-support/fakes/member-knowledge.ts";
 import { FakeMemoryStore } from "@/test-support/fakes/memory-store.ts";
 import { FakeMessageStore } from "@/test-support/fakes/message-store.ts";
 import { FakeOutbox } from "@/test-support/fakes/outbox.ts";
 import { FakePageFetcher } from "@/test-support/fakes/page-fetcher.ts";
 import { botTools } from "./bot-tools.ts";
 
-function setup() {
+function setup(opts: { withAboutMember?: boolean } = {}) {
 	const messages = new FakeMessageStore();
 	const memories = new FakeMemoryStore();
+	const memberKnowledge = new FakeMemberKnowledge();
 	const downloads: [string, string][] = [];
 	const searches: string[] = [];
 	const outbox = new FakeOutbox();
@@ -74,6 +77,7 @@ function setup() {
 				},
 			}),
 			decide,
+			...(opts.withAboutMember ? { aboutMember: new AboutMember(memberKnowledge) } : {}),
 		},
 		"c1",
 	);
@@ -86,7 +90,7 @@ function setup() {
 		const r = await byName(name).execute("t", params as never, undefined as never, undefined as never, {} as never);
 		return r.content[0]?.type === "text" ? r.content[0].text : "";
 	};
-	return { tools, messages, memories, downloads, searches, outbox, prompts, judgments, decide, run };
+	return { tools, messages, memories, memberKnowledge, downloads, searches, outbox, prompts, judgments, decide, run };
 }
 
 describe("botTools", () => {
@@ -186,5 +190,33 @@ describe("botTools", () => {
 			{ kind: "odds", question: "Gym today?", context: "" },
 		]);
 		expect(await run("choose", { question: "q", options: ["a"] })).toBe("erro: informe pelo menos 2 opções diferentes");
+	});
+
+	it("sem servico de memoria a tool nao existe", () => {
+		expect(setup().tools.some((t) => t.name === "about_member")).toBe(false);
+	});
+
+	it("about_member devolve os fatos do membro pedido, por tipo", async () => {
+		const { run, memberKnowledge, tools } = setup({ withAboutMember: true });
+		expect(tools.some((t) => t.name === "about_member")).toBe(true);
+		memberKnowledge.result = [
+			{
+				kind: "opiniao",
+				statement: "Bruno acha Elden Ring difícil demais.",
+				source: "self",
+				observedAt: "2026-11-03T22:14:00Z",
+			},
+			{
+				kind: "gosto",
+				statement: "Bruno gosta de café.",
+				source: "other",
+				observedAt: "2026-10-01T12:00:00Z",
+			},
+		];
+		const text = await run("about_member", { person: "Bruno", query: "Elden Ring" });
+		expect(text).toBe(
+			"opinião:\n- Bruno acha Elden Ring difícil demais. (2026-11-03)\ngosto:\n- Bruno gosta de café. (2026-10-01, segundo outro membro)",
+		);
+		expect(memberKnowledge.queries).toEqual([{ channelId: "c1", member: "Bruno", query: "Elden Ring", limit: 8 }]);
 	});
 });

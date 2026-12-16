@@ -5,6 +5,13 @@
  */
 
 import type { EpisodeHit, EpisodeQuery, EpisodeSearch } from "@/application/ports/episode-search.ts";
+import type {
+	MemberFact,
+	MemberFactKind,
+	MemberFactQuery,
+	MemberFactSource,
+	MemberKnowledge,
+} from "@/application/ports/member-knowledge.ts";
 import type { MessageFeed } from "@/application/ports/message-feed.ts";
 import type { StoredMessage } from "@/domain/message.ts";
 
@@ -20,7 +27,11 @@ interface SearchResponse {
 	hits?: { started_at: string; ended_at: string; transcript: string }[];
 }
 
-export class BrainClient implements MessageFeed, EpisodeSearch {
+interface FactsSearchResponse {
+	facts?: { kind: MemberFactKind; statement: string; source: MemberFactSource; observed_at: string }[];
+}
+
+export class BrainClient implements MessageFeed, EpisodeSearch, MemberKnowledge {
 	private readonly opts: BrainClientOptions;
 
 	constructor(opts: BrainClientOptions) {
@@ -57,6 +68,21 @@ export class BrainClient implements MessageFeed, EpisodeSearch {
 			limit: query.limit,
 		})) as SearchResponse;
 		return (data.hits ?? []).map((h) => ({ startedAt: h.started_at, endedAt: h.ended_at, transcript: h.transcript }));
+	}
+
+	async facts(query: MemberFactQuery): Promise<MemberFact[]> {
+		const data = (await this.request("POST", "/v1/members/facts/search", {
+			channel_id: query.channelId,
+			member: query.member,
+			...(query.query ? { query: query.query } : {}),
+			limit: query.limit,
+		})) as FactsSearchResponse;
+		return (data.facts ?? []).map((f) => ({
+			kind: f.kind,
+			statement: f.statement,
+			source: f.source,
+			observedAt: f.observed_at,
+		}));
 	}
 
 	private async request(method: "GET" | "POST", path: string, body?: unknown): Promise<unknown> {

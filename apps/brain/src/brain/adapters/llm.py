@@ -1,0 +1,207 @@
+"""Extracao e reconciliacao de fatos via chat model no OpenRouter (ChatOpenAI + saida estruturada)."""
+
+from collections.abc import Mapping, Sequence
+from typing import Any, Literal
+
+import httpx
+from langchain_core.messages import BaseMessage, HumanMessage, SystemMessage
+from langchain_core.runnables import Runnable
+from langchain_openai import ChatOpenAI
+from pydantic import BaseModel, Field, SecretStr
+
+from brain.application.ports import MemberEntry
+from brain.domain.episodes import Episode
+from brain.domain.facts import Fact, FactCandidate, ReconcileDecision, ValidFactCandidate
+
+TIMEOUT_SECONDS = 60.0
+
+EXTRACT_SYSTEM_PROMPT = """\
+Você extrai fatos duráveis sobre membros de um grupo de Discord a partir de um trecho de conversa.
+
+Retorne apenas fatos que valham para futuras conversas (gostos, opiniões, fatos pessoais, hábitos, relações, bordões).
+NÃO extraia:
+- papo do dia ou assunto passageiro ("vou almoçar agora", "que calor hoje");
+- notícias, links ou comentários sobre terceiros fora do grupo sem posição pessoal;
+- zoeira óbvia, ironia ou sarcasmo sem fundo real ("o Bruno deve 500 reais pra todo mundo kkkk");
+- perguntas pontuais ou reações vazias ("kkkk", "vdd", "boa").
+
+Regras obrigatórias para cada fato:
+- `subject_id`: id exato da pessoa sobre quem é o fato (use a lista de participantes e membros conhecidos).
+  Nunca extraia fato sobre bots.
+- `kind`: exatamente um entre `gosto`, `opiniao`, `fato`, `habito`, `relacao`, `bordao`.
+- `statement`: frase curta e autocontida em português (máximo 200 caracteres), contendo o nome da pessoa
+  (ex.: "Bruno acha Elden Ring difícil demais e largou no segundo chefe.").
+- `source`: `self` se a própria pessoa falou isso de si; `other` se outra pessoa disse isso sobre ela.
+- `evidence`: lista com 1 ou mais `message_id` humanos do trecho que comprovam o fato.
+  Nunca use mensagem de bot como evidência.
+
+Se o trecho não tiver nenhum fato durável, devolva `facts: []`.
+"""
+
+RECONCILE_SYSTEM_PROMPT = """\
+Você reconcilia fatos candidatos sobre membros de um canal do Discord com fatos parecidos já gravados.
+
+Para cada candidato (identificado por `candidate_index`), escolha exatamente uma ação:
+- `add`: informação nova que não está coberta pelos fatos parecidos listados.
+- `noop`: o fato já existe nos parecidos com o mesmo sentido (mesmo escrito de outro jeito). Não duplique.
+- `update`: refina ou completa um fato parecido que continua verdadeiro (ex.: adiciona detalhe). Informe
+  `target_fact_id` (um dos ids mostrados para aquele candidato) e o `statement` consolidado (até 200 caracteres).
+- `supersede`: substitui um fato parecido que deixou de ser verdade (ex.: "largou o LoL" depois de "joga LoL todo dia").
+  Informe `target_fact_id` (um dos ids mostrados para aquele candidato) e o `statement` novo.
+
+Nunca invente `target_fact_id`: use apenas ids presentes nos fatos parecidos daquele candidato.
+"""
+
+
+class ExtractedFactSchema(BaseModel):
+	subject_id: str
+	kind: Literal["gosto", "opiniao", "fato", "habito", "relacao", "bordao"]
+	statement: str = Field(max_length=200)
+	source: Literal["self", "other"]
+	evidence: list[str]
+
+
+class ExtractionOutput(BaseModel):
+	facts: list[ExtractedFactSchema]
+
+
+class ReconcileDecisionSchema(BaseModel):
+	candidate_index: int
+	action: Literal["add", "update", "supersede", "noop"]
+	target_fact_id: str | None = None
+	statement: str | None = None
+
+
+class ReconcileOutput(BaseModel):
+	decisions: list[ReconcileDecisionSchema]
+
+
+def _chat_model(
+	*,
+	base_url: str,
+	model: str,
+	api_key: str,
+	http_async_client: httpx.AsyncClient | None = None,
+) -> ChatOpenAI:
+	return ChatOpenAI(
+		model=model,
+		api_key=SecretStr(api_key),
+		base_url=base_url.rstrip("/"),
+		temperature=0,
+		max_retries=0,
+		timeout=TIMEOUT_SECONDS,
+		http_async_client=http_async_client,
+	)
+
+
+def _format_episode(episode: Episode, members: Sequence[MemberEntry]) -> str:
+	known_lines = [f"- {m.author_id}: {', '.join(m.names)}" for m in members]
+	msg_lines: list[str] = []
+	for m in episode.messages:
+		body = " ".join(m.body.split())
+		if not body:
+			continue
+		tag = " [BOT]" if m.from_bot else ""
+		msg_lines.append(f"[{m.message_id}] {m.author_name} (id={m.author_id}{tag}): {body}")
+	parts: list[str] = []
+	if known_lines:
+		parts.append("Membros conhecidos do canal:\n" + "\n".join(known_lines))
+	parts.append("Trecho da conversa:\n" + "\n".join(msg_lines))
+	return "\n\n".join(parts)
+
+
+def _format_reconcile_input(
+	candidates: Sequence[ValidFactCandidate],
+	similar: Mapping[int, Sequence[Fact]],
+) -> str:
+	blocks: list[str] = []
+	for idx, candidate in enumerate(candidates):
+		existing = similar.get(idx, ())
+		if existing:
+			existing_lines = "\n".join(
+				f"  - id={f.id} | kind={f.kind} | observed_at={f.observed_at.date().isoformat()} | {f.statement}"
+				for f in existing
+			)
+		else:
+			existing_lines = "  (nenhum fato parecido)"
+		blocks.append(
+			f"Candidato {idx} (subject_id={candidate.subject_id}, kind={candidate.kind}, source={candidate.source}):\n"
+			f"  {candidate.statement}\n"
+			f"Fatos parecidos já gravados:\n{existing_lines}"
+		)
+	return "\n\n".join(blocks)
+
+
+class OpenRouterFactExtractor:
+	def __init__(
+		self,
+		*,
+		base_url: str,
+		model: str,
+		api_key: str,
+		http_async_client: httpx.AsyncClient | None = None,
+	) -> None:
+		chat = _chat_model(base_url=base_url, model=model, api_key=api_key, http_async_client=http_async_client)
+		self._runner: Runnable[list[BaseMessage], Any] = chat.with_structured_output(  # pyright: ignore[reportUnknownMemberType]
+			ExtractionOutput, method="json_schema", strict=True
+		)
+
+	async def extract(self, episode: Episode, members: Sequence[MemberEntry]) -> list[FactCandidate]:
+		result: object = await self._runner.ainvoke(
+			[
+				SystemMessage(content=EXTRACT_SYSTEM_PROMPT),
+				HumanMessage(content=_format_episode(episode, members)),
+			]
+		)
+		if not isinstance(result, ExtractionOutput):
+			raise ValueError("resposta inesperada do extrator de fatos")
+		return [
+			FactCandidate(
+				subject_id=item.subject_id,
+				kind=item.kind,
+				statement=item.statement,
+				source=item.source,
+				evidence=tuple(item.evidence),
+			)
+			for item in result.facts
+		]
+
+
+class OpenRouterFactReconciler:
+	def __init__(
+		self,
+		*,
+		base_url: str,
+		model: str,
+		api_key: str,
+		http_async_client: httpx.AsyncClient | None = None,
+	) -> None:
+		chat = _chat_model(base_url=base_url, model=model, api_key=api_key, http_async_client=http_async_client)
+		self._runner: Runnable[list[BaseMessage], Any] = chat.with_structured_output(  # pyright: ignore[reportUnknownMemberType]
+			ReconcileOutput, method="json_schema", strict=True
+		)
+
+	async def reconcile(
+		self,
+		episode: Episode,
+		candidates: Sequence[ValidFactCandidate],
+		similar: Mapping[int, Sequence[Fact]],
+	) -> list[ReconcileDecision]:
+		del episode
+		result: object = await self._runner.ainvoke(
+			[
+				SystemMessage(content=RECONCILE_SYSTEM_PROMPT),
+				HumanMessage(content=_format_reconcile_input(candidates, similar)),
+			]
+		)
+		if not isinstance(result, ReconcileOutput):
+			raise ValueError("resposta inesperada do reconciliador de fatos")
+		return [
+			ReconcileDecision(
+				candidate_index=item.candidate_index,
+				action=item.action,
+				target_fact_id=item.target_fact_id,
+				statement=item.statement,
+			)
+			for item in result.decisions
+		]

@@ -1,10 +1,20 @@
 """Suites de contrato das portas: a mesma suite roda contra o fake e contra o adapter real."""
 
 from abc import ABC, abstractmethod
+from dataclasses import replace
 from datetime import timedelta
 
-from brain.application.ports import EpisodeIndex, EpisodeQuery, MessageLog
+from brain.application.ports import (
+	EpisodeIndex,
+	EpisodeQuery,
+	FactQuery,
+	FactStore,
+	LearningQueue,
+	MemberDirectory,
+	MessageLog,
+)
 from brain.domain.episodes import Episode, segment
+from brain.domain.facts import Fact
 
 from .helpers import later, msg
 
@@ -51,6 +61,13 @@ class MessageLogContract(ABC):
 		await log.append([msg(1, 0), msg(2, 0, channel="c2")])
 		await log.mark_indexed("c1", 1)
 		assert await log.channels_with_unindexed() == ["c2"]
+
+	async def test_range_devolve_so_o_intervalo_do_canal_em_ordem(self):
+		log = await self.make()
+		await log.append([msg(1, 0), msg(3, 2), msg(2, 1), msg(4, 3), msg(2, 1, channel="c2")])
+		got = await log.range("c1", 2, 3)
+		assert [m.seq for m in got] == [2, 3]
+		assert all(m.channel_id == "c1" for m in got)
 
 
 def episode(first_seq: int, minute: float, *lines: tuple[str, str], channel: str = "c1") -> Episode:
@@ -117,3 +134,145 @@ class EpisodeIndexContract(ABC):
 		await index.add([episode(1, 0, ("bruno", "valorant hoje"), ("ana", "bora"))])
 		hits = await index.search(EpisodeQuery(channel_id="c1", text="valorant"))
 		assert [h.transcript for h in hits] == ["Bruno: valorant hoje\nAna: bora"]
+
+
+def make_fact(
+	fact_id: str,
+	statement: str,
+	*,
+	channel_id: str = "c1",
+	subject_id: str = "id-bruno",
+	kind: str = "opiniao",
+	source: str = "self",
+	minute: float = 0,
+	status: str = "active",
+) -> Fact:
+	return Fact(
+		id=fact_id,
+		channel_id=channel_id,
+		subject_id=subject_id,
+		kind=kind,  # type: ignore[arg-type]
+		statement=statement,
+		source=source,  # type: ignore[arg-type]
+		evidence=("c1-m1",),
+		episode_key=f"{channel_id}:1",
+		observed_at=later(minute),
+		status=status,  # type: ignore[arg-type]
+	)
+
+
+class FactStoreContract(ABC):
+	@abstractmethod
+	async def make(self) -> FactStore: ...
+
+	async def test_salva_e_lista_ativos_do_membro_mais_recentes_primeiro(self):
+		store = await self.make()
+		await store.save(
+			[
+				make_fact("f1", "Bruno gosta de café.", minute=10),
+				make_fact("f2", "Bruno acha Elden Ring difícil.", minute=30),
+				make_fact("f3", "Ana gosta de chá.", subject_id="id-ana", minute=40),
+				make_fact("f4", "Bruno em outro canal.", channel_id="c2", minute=50),
+			]
+		)
+		found = await store.list_by_member("c1", "id-bruno")
+		assert [f.id for f in found] == ["f2", "f1"]
+
+	async def test_set_status_tira_das_consultas_ativas_mas_preserva_no_historico(self):
+		store = await self.make()
+		await store.save([make_fact("f1", "Bruno joga LoL todo dia.", minute=10)])
+		await store.set_status("f1", "superseded")
+		assert await store.list_by_member("c1", "id-bruno") == []
+		all_facts = await store.list_by_member("c1", "id-bruno", include_superseded=True)
+		assert [(f.id, f.status) for f in all_facts] == [("f1", "superseded")]
+		assert await store.search(FactQuery(channel_id="c1", subject_id="id-bruno", text="LoL")) == []
+
+	async def test_busca_hibrida_filtra_por_canal_membro_e_ativos(self):
+		store = await self.make()
+		await store.save(
+			[
+				make_fact("f1", "Bruno acha Elden Ring difícil demais.", minute=10),
+				make_fact("f2", "Bruno gosta de churrasco no sábado.", minute=20),
+				make_fact("f3", "Ana ama Elden Ring.", subject_id="id-ana", minute=30),
+				make_fact("f4", "Bruno jogava Elden Ring antigo.", minute=5, status="superseded"),
+			]
+		)
+		hits = await store.search(FactQuery(channel_id="c1", subject_id="id-bruno", text="Elden Ring", limit=2))
+		assert hits
+		assert hits[0].fact.id == "f1"
+		assert all(h.fact.subject_id == "id-bruno" and h.fact.status == "active" for h in hits)
+
+	async def test_salvar_com_mesmo_id_atualiza_sem_duplicar(self):
+		store = await self.make()
+		await store.save([make_fact("f1", "Bruno joga LoL.", minute=10)])
+		await store.save([make_fact("f1", "Bruno joga LoL à noite.", minute=20)])
+		found = await store.list_by_member("c1", "id-bruno", include_superseded=True)
+		assert [(f.id, f.statement) for f in found] == [("f1", "Bruno joga LoL à noite.")]
+
+
+class LearningQueueContract(ABC):
+	@abstractmethod
+	async def make(self) -> LearningQueue: ...
+
+	async def test_enfileirar_e_idempotente_e_consome_em_ordem(self):
+		queue = await self.make()
+		ep1 = episode(1, 0, ("bruno", "oi"))
+		ep2 = episode(10, 60, ("ana", "oi"))
+		assert await queue.enqueue([ep1, ep2]) == 2
+		assert await queue.enqueue([ep1]) == 0
+		j1 = await queue.claim_next()
+		assert j1 is not None and j1.episode_key == ep1.key and (j1.first_seq, j1.last_seq) == (1, 1)
+		await queue.complete(j1.episode_key)
+		j2 = await queue.claim_next()
+		assert j2 is not None and j2.episode_key == ep2.key
+		await queue.complete(j2.episode_key)
+		assert await queue.claim_next() is None
+
+	async def test_fail_devolve_para_a_fila_ate_esgotar_tentativas(self):
+		queue = await self.make()
+		ep1 = episode(1, 0, ("bruno", "oi"))
+		ep2 = episode(10, 60, ("ana", "oi"))
+		await queue.enqueue([ep1, ep2])
+
+		j1 = await queue.claim_next(max_attempts=2)
+		assert j1 is not None and j1.episode_key == ep1.key and j1.attempts == 0
+		assert await queue.fail(ep1.key, "timeout", max_attempts=2) is False
+
+		j1_again = await queue.claim_next(max_attempts=2)
+		assert j1_again is not None and j1_again.episode_key == ep1.key and j1_again.attempts == 1
+		assert await queue.fail(ep1.key, "timeout 2", max_attempts=2) is True
+
+		j2 = await queue.claim_next(max_attempts=2)
+		assert j2 is not None and j2.episode_key == ep2.key
+
+
+class MemberDirectoryContract(ABC):
+	@abstractmethod
+	async def make(self) -> MemberDirectory: ...
+
+	async def test_registra_nomes_humanos_ignora_bot_e_resolve_por_id_ou_nome(self):
+		directory = await self.make()
+		await directory.record(
+			[
+				msg(1, 0, "oi", "bruno"),
+				msg(2, 5, "eu sou bot", "elmatadore", from_bot=True),
+				msg(3, 10, "mudei de nick", "ana"),
+			]
+		)
+		# Mesmo autor com apelido novo depois
+		renamed = replace(msg(4, 20, "oi de novo", "bruno"), author_name="Brunão")
+		await directory.record([renamed])
+
+		members = await directory.list_channel("c1")
+		assert [m.author_id for m in members] == ["id-bruno", "id-ana"]
+		assert members[0].display_name == "Brunão"
+		assert set(members[0].names) == {"Bruno", "Brunão"}
+
+		by_old_name = await directory.resolve("c1", "bruno")
+		by_new_name = await directory.resolve("c1", "BRUNÃO")
+		by_id = await directory.resolve("c1", "id-bruno")
+		assert by_old_name is not None and by_old_name.author_id == "id-bruno"
+		assert by_new_name is not None and by_new_name.author_id == "id-bruno"
+		assert by_id is not None and by_id.author_id == "id-bruno"
+		assert await directory.resolve("c1", "elmatadore") is None
+		assert await directory.resolve("c2", "bruno") is None

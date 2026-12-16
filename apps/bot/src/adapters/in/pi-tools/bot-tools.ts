@@ -5,6 +5,7 @@
 
 import { defineTool, type ToolDefinition } from "@earendil-works/pi-coding-agent";
 import { Type } from "typebox";
+import type { AboutMember } from "@/application/about-member.ts";
 import type { AgentMemory } from "@/application/agent-memory.ts";
 import type { Decide } from "@/application/decide.ts";
 import type { DownloadMedia } from "@/application/download-media.ts";
@@ -22,6 +23,7 @@ export interface ToolServices {
 	images: GenerateImage;
 	games: SearchGames;
 	decide: Decide;
+	aboutMember?: AboutMember;
 }
 
 function textResult(text: string): { content: [{ type: "text"; text: string }]; details: Record<string, never> } {
@@ -65,8 +67,8 @@ function memoryRequest(channelId: string, p: MemoryParams): { ref: MemoryBlockRe
 
 /** Tools de toda conversa (user e admin); admin ganha as nativas do pi por fora. */
 export function botTools(services: ToolServices, channelId: string): ToolDefinition[] {
-	const { research, media, recall, memory, images, games, decide } = services;
-	return [
+	const { research, media, recall, memory, images, games, decide, aboutMember } = services;
+	const list: ToolDefinition[] = [
 		defineTool({
 			name: "web_search",
 			label: "Pesquisa web",
@@ -201,4 +203,22 @@ export function botTools(services: ToolServices, channelId: string): ToolDefinit
 			execute: async (_id, p) => textResult(await decide.odds(channelId, p.question ?? "", p.context)),
 		}),
 	];
+	if (aboutMember) {
+		list.push(
+			defineTool({
+				name: "about_member",
+				label: "Sobre membro",
+				description:
+					'Consulta fatos duráveis conhecidos sobre um membro do canal (gostos, opiniões, hábitos, relações, bordões), com data de origem. Use para perguntas como "o que o Bruno acha de Elden Ring?" mesmo sem a pessoa estar na conversa.',
+				parameters: Type.Object({
+					person: Type.String({ description: "Nome ou id do Discord da pessoa" }),
+					query: Type.Optional(Type.String({ description: "Assunto para filtrar por significado (opcional)" })),
+					limit: Type.Optional(Type.Number({ description: "Máximo de fatos (padrão 8, máx 20)" })),
+				}),
+				execute: async (_id, p) =>
+					textResult(await aboutMember.lookup({ channelId, person: p.person ?? "", query: p.query, limit: p.limit })),
+			}),
+		);
+	}
+	return list;
 }

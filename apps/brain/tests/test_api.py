@@ -4,10 +4,12 @@ import pytest
 from httpx import ASGITransport, AsyncClient
 
 from brain.adapters.api import create_app
+from brain.application.about_member import AboutMember
 from brain.application.ingest import Ingest
 from brain.application.search import Search
+from brain.domain.facts import Fact
 
-from .fakes import FakeClock, FakeEpisodeIndex, FakeMessageLog
+from .fakes import FakeClock, FakeEpisodeIndex, FakeFactStore, FakeMemberDirectory, FakeMessageLog
 from .helpers import later
 
 AUTH = {"Authorization": "Bearer segredo"}
@@ -27,9 +29,21 @@ def wire(n: int, minute: float, body: str, author: str = "bruno") -> dict[str, o
 
 
 @pytest.fixture
-async def client() -> AsyncIterator[AsyncClient]:
-	log, index, clock = FakeMessageLog(), FakeEpisodeIndex(), FakeClock(later(600))
-	app = create_app(ingest=Ingest(log, index, clock), search=Search(index, clock), api_key="segredo")
+async def stores() -> tuple[FakeMessageLog, FakeEpisodeIndex, FakeFactStore, FakeMemberDirectory, FakeClock]:
+	return FakeMessageLog(), FakeEpisodeIndex(), FakeFactStore(), FakeMemberDirectory(), FakeClock(later(600))
+
+
+@pytest.fixture
+async def client(
+	stores: tuple[FakeMessageLog, FakeEpisodeIndex, FakeFactStore, FakeMemberDirectory, FakeClock],
+) -> AsyncIterator[AsyncClient]:
+	log, index, facts, members, clock = stores
+	app = create_app(
+		ingest=Ingest(log, index, clock, members=members),
+		search=Search(index, clock),
+		about=AboutMember(facts=facts, members=members),
+		api_key="segredo",
+	)
 	async with AsyncClient(transport=ASGITransport(app=app), base_url="http://brain") as http:
 		yield http
 
@@ -91,3 +105,62 @@ async def test_lote_grande_demais_ou_mensagem_malformada_e_422(client: AsyncClie
 async def test_data_sem_fuso_e_recusada(client: AsyncClient):
 	naive = wire(1, 0, "x") | {"created_at": "2026-12-01T20:00:00"}
 	assert (await client.post("/v1/messages", headers=AUTH, json={"messages": [naive]})).status_code == 422
+
+
+async def test_lista_membros_do_canal_e_exige_chave(client: AsyncClient):
+	assert (await client.get("/v1/channels/c1/members")).status_code == 401
+	await client.post(
+		"/v1/messages",
+		headers=AUTH,
+		json={"messages": [wire(1, 0, "oi", "bruno"), wire(2, 1, "olá", "ana")]},
+	)
+	response = await client.get("/v1/channels/c1/members", headers=AUTH)
+	assert response.status_code == 200
+	assert [m["author_id"] for m in response.json()["members"]] == ["id-ana", "id-bruno"]
+	assert response.json()["members"][0]["display_name"] == "Ana"
+
+
+async def test_busca_fatos_do_membro_por_nome_e_query(
+	client: AsyncClient,
+	stores: tuple[FakeMessageLog, FakeEpisodeIndex, FakeFactStore, FakeMemberDirectory, FakeClock],
+):
+	_, _, facts, _, _ = stores
+	await client.post("/v1/messages", headers=AUTH, json={"messages": [wire(1, 0, "oi", "bruno")]})
+	await facts.save(
+		[
+			Fact(
+				id="f1",
+				channel_id="c1",
+				subject_id="id-bruno",
+				kind="opiniao",
+				statement="Bruno acha Elden Ring difícil demais.",
+				source="self",
+				evidence=("m1",),
+				episode_key="c1:1",
+				observed_at=later(0),
+			)
+		]
+	)
+	assert (
+		await client.post("/v1/members/facts/search", json={"channel_id": "c1", "member": "bruno"})
+	).status_code == 401
+	response = await client.post(
+		"/v1/members/facts/search",
+		headers=AUTH,
+		json={"channel_id": "c1", "member": "Bruno", "query": "Elden Ring", "limit": 5},
+	)
+	assert response.status_code == 200
+	assert response.json() == {
+		"subject_id": "id-bruno",
+		"display_name": "Bruno",
+		"facts": [
+			{
+				"id": "f1",
+				"kind": "opiniao",
+				"statement": "Bruno acha Elden Ring difícil demais.",
+				"source": "self",
+				"evidence": ["m1"],
+				"observed_at": "2026-12-01T20:00:00Z",
+			}
+		],
+	}

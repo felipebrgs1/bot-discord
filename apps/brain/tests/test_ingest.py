@@ -3,7 +3,7 @@ from functools import partial
 from brain.application.ingest import Ingest, IngestReport
 from brain.domain.episodes import segment
 
-from .fakes import FakeClock, FakeEpisodeIndex, FakeMessageLog
+from .fakes import FakeClock, FakeEpisodeIndex, FakeLearningQueue, FakeMemberDirectory, FakeMessageLog
 from .helpers import later, msg
 
 
@@ -83,3 +83,14 @@ async def test_indice_fora_do_ar_nao_perde_mensagem_e_a_rodada_seguinte_indexa()
 	index.failing = False
 	assert await ingest.sweep() == 1
 	assert [e.key for e in index.episodes.values()] == ["c1:1"]
+
+
+async def test_ingestao_registra_membros_e_enfileira_episodios_fechados():
+	log, index, clock = FakeMessageLog(), FakeEpisodeIndex(), FakeClock(later(120))
+	queue, members = FakeLearningQueue(), FakeMemberDirectory()
+	ingest = Ingest(log, index, clock, queue=queue, members=members)
+	report = await ingest.accept([msg(1, 0, "adoro café", "bruno"), msg(2, 1, "eu também", "ana")])
+	assert report == IngestReport(stored=2, episodes=1)
+	assert sorted(queue.jobs) == ["c1:1"]
+	resolved = await members.resolve("c1", "bruno")
+	assert resolved is not None and resolved.author_id == "id-bruno"

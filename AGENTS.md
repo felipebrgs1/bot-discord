@@ -41,11 +41,12 @@ Problema: mensagem solta com busca por palavra nao acha "aquela vez que o Bruno 
 
 ```
 src/brain/
-  domain/        episodes.py: Message, Episode, segment() (puro)
-  application/   ports.py (MessageLog, EpisodeIndex), ingest.py, search.py
-  adapters/      api.py (FastAPI), postgres.py (SQL + PGVectorStore do LangChain), embeddings.py (OpenRouter)
+  domain/        episodes.py (Message, Episode, segment()), facts.py (Fact, validate_candidates, apply_decision)
+  application/   ports.py, ingest.py, search.py, learn.py (LearnFromEpisode, LearnWorker), about_member.py
+  adapters/      api.py (FastAPI), postgres.py (SQL + PGVectorStore), embeddings.py, llm.py, pipeline/learn_graph.py (LangGraph)
   settings.py    unico lugar que le o ambiente (BRAIN_*)
-  main.py        composition root
+  main.py        composition root (HTTP + sweep + worker de aprendizado)
+  backfill_facts.py  carga inicial de episodios antigos na fila de fatos
 tests/           fakes.py, contracts.py (mesma suite no fake e no Postgres), integration/ (Docker)
 ```
 
@@ -123,7 +124,7 @@ src/
   application/
     ports/         interfaces das portas de saida + suites de contrato
     *.ts           casos de uso: ReplyToMessage, TextCommands, Persona, MessageLog,
-                   AgentMemory, ReviewMemory, Recall, FeedMemory, WebResearch, SearchGames, DownloadMedia,
+                   AgentMemory, ReviewMemory, Recall, AboutMember, FeedMemory, WebResearch, SearchGames, DownloadMedia,
                    FitAttachment, DownloadImages, ReadTextFiles, GenerateImage, ImagePromptWriter, OutboxDelivery, WebChat, Swarm, Panel,
                    IdleNudge, NudgeControl, Decide, ElectionWatch, ElectionControl
   adapters/
@@ -163,7 +164,7 @@ main -> adapters -> application -> domain
 - Turno do agente em duas partes (`ChatRequest`): `text` fica na conversa (quem fala e o que disse); `context` vale so naquele turno (memoria de quem fala, conversa recente) e o adapter nao o reenvia nos seguintes.
 - O pi e um adapter como outro qualquer: `adapters/out/pi-agent` implementa `ChatAgent`, `ChatSessions` e `SubAgents` (sessoes efemeras do `/swarm`); `adapters/in/pi-tools` expoe casos de uso como tools do agente (`defineTool`).
 
-Portas de saida: `ChatAgent`, `ChatSessions`, `Clock`, `ConfigStore`, `ElectionResults`, `EpisodeSearch`, `FileDownloader`, `GameCatalog`, `HistorySearch`, `HostGuard`, `ImageGenerator`, `Judge`, `LearningExtractor`, `LogFeed`, `Logger`, `MediaCompressor`, `MediaDownloader`, `MemoryAdmin`, `MemoryStore`, `MessageFeed`, `MessageStore`, `MetricsQuery`, `MetricsSink`, `Outbox`, `PageFetcher`, `SoulStore`, `SubAgents`, `WebSearch`.
+Portas de saida: `ChatAgent`, `ChatSessions`, `Clock`, `ConfigStore`, `ElectionResults`, `EpisodeSearch`, `FileDownloader`, `GameCatalog`, `HistorySearch`, `HostGuard`, `ImageGenerator`, `Judge`, `LearningExtractor`, `LogFeed`, `Logger`, `MediaCompressor`, `MediaDownloader`, `MemberKnowledge`, `MemoryAdmin`, `MemoryStore`, `MessageFeed`, `MessageStore`, `MetricsQuery`, `MetricsSink`, `Outbox`, `PageFetcher`, `SoulStore`, `SubAgents`, `WebSearch`.
 
 ### Nova porta ou adapter (roteiro)
 

@@ -151,6 +151,24 @@ describe("compose", () => {
 			calls.push({ path, auth, body: init?.body ? JSON.parse(String(init.body)) : undefined });
 			if (path.endsWith("/cursor")) return new Response(JSON.stringify({ seq: 0 }));
 			if (path === "/v1/messages") return new Response(JSON.stringify({ stored: 1, episodes: 0 }));
+			if (path === "/v1/members/facts/search") {
+				return new Response(
+					JSON.stringify({
+						subject_id: "u2",
+						display_name: "Bruno",
+						facts: [
+							{
+								id: "f1",
+								kind: "opiniao",
+								statement: "Bruno acha Elden Ring difícil demais.",
+								source: "self",
+								evidence: ["m1"],
+								observed_at: "2026-11-03T22:14:00Z",
+							},
+						],
+					}),
+				);
+			}
 			return new Response(
 				JSON.stringify({
 					hits: [{ started_at: "2026-09-18T22:10:00Z", ended_at: "2026-09-18T22:11:00Z", transcript: "Bruno: ficou puto no Valorant", score: 1 }],
@@ -179,6 +197,11 @@ describe("compose", () => {
 		const result = await tool?.execute("t", { query: "raiva no jogo de tiro" } as never, undefined as never, undefined as never, {} as never);
 		const first = result?.content[0];
 		expect(first?.type === "text" ? first.text : "").toBe("• conversa de 2026-09-18 22:10 a 22:11:\n   │ Bruno: ficou puto no Valorant");
+		const aboutTool = app.tools("c1").find((t) => t.name === "about_member");
+		expect(aboutTool).toBeDefined();
+		const aboutRes = await aboutTool?.execute("t", { person: "Bruno", query: "Elden Ring" } as never, undefined as never, undefined as never, {} as never);
+		const aboutFirst = aboutRes?.content[0];
+		expect(aboutFirst?.type === "text" ? aboutFirst.text : "").toBe("opinião:\n- Bruno acha Elden Ring difícil demais. (2026-11-03)");
 		app.db.close();
 	});
 

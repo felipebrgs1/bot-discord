@@ -14,7 +14,7 @@ interface Call {
 function fakeBrain(key = "segredo") {
 	const stored = new Map<string, { channel_id: string; seq: number }>();
 	const calls: Call[] = [];
-	const state = { hits: [] as unknown[] };
+	const state = { hits: [] as unknown[], facts: [] as unknown[] };
 	const json = (status: number, body: unknown) => new Response(JSON.stringify(body), { status });
 	const http = (async (url: string | URL | Request, init?: RequestInit) => {
 		const path = new URL(String(url)).pathname;
@@ -35,6 +35,9 @@ function fakeBrain(key = "segredo") {
 			return json(200, { stored: fresh.length, episodes: 0 });
 		}
 		if (path === "/v1/search" && method === "POST") return json(200, { hits: state.hits });
+		if (path === "/v1/members/facts/search" && method === "POST") {
+			return json(200, { subject_id: "id-bruno", display_name: "Bruno", facts: state.facts });
+		}
 		return json(404, { detail: "Not Found" });
 	}) as typeof fetch;
 	return { http, calls, state };
@@ -134,5 +137,44 @@ describe("BrainClient como EpisodeSearch", () => {
 		const http = (async () => new Response("{}", { status: 503 })) as unknown as typeof fetch;
 		const down = new BrainClient({ baseUrl: "http://brain.test", apiKey: "k", http });
 		await expect(down.search({ channelId: "c1", text: "x", limit: 5 })).rejects.toThrow("memória HTTP 503");
+	});
+});
+
+describe("BrainClient como MemberKnowledge", () => {
+	it("traduz a consulta de fatos e devolve os fatos no formato da porta", async () => {
+		const brain = fakeBrain();
+		brain.state.facts = [
+			{
+				id: "f1",
+				kind: "opiniao",
+				statement: "Bruno acha Elden Ring difícil demais.",
+				source: "self",
+				evidence: ["m1"],
+				observed_at: "2026-11-03T22:14:00Z",
+			},
+		];
+		const facts = await client(brain).facts({ channelId: "c1", member: "Bruno", query: "Elden Ring", limit: 5 });
+		expect(facts).toEqual([
+			{
+				kind: "opiniao",
+				statement: "Bruno acha Elden Ring difícil demais.",
+				source: "self",
+				observedAt: "2026-11-03T22:14:00Z",
+			},
+		]);
+		expect(brain.calls).toEqual([
+			{
+				method: "POST",
+				path: "/v1/members/facts/search",
+				auth: "Bearer segredo",
+				body: { channel_id: "c1", member: "Bruno", query: "Elden Ring", limit: 5 },
+			},
+		]);
+	});
+
+	it("query ausente nao vai no pedido", async () => {
+		const brain = fakeBrain();
+		await client(brain).facts({ channelId: "c1", member: "Bruno", limit: 8 });
+		expect(brain.calls[0]?.body).toEqual({ channel_id: "c1", member: "Bruno", limit: 8 });
 	});
 });

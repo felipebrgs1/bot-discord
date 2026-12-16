@@ -39,6 +39,7 @@ import { TavilySearch } from "@/adapters/out/web/tavily-search.ts";
 import { TseElectionResults } from "@/adapters/out/tse/tse-election-results.ts";
 import { TypeSafeJudge } from "@/adapters/out/typesafe/typesafe-judge.ts";
 import { YtDlpDownloader } from "@/adapters/out/ytdlp/ytdlp-downloader.ts";
+import { AboutMember } from "@/application/about-member.ts";
 import { AgentMemory } from "@/application/agent-memory.ts";
 import { Decide } from "@/application/decide.ts";
 import { DownloadImages } from "@/application/download-images.ts";
@@ -166,6 +167,7 @@ export function compose(opts: ComposeOptions) {
 		games,
 		// Decisao (choose, yes_or_no): TypeSafe; sem chave a tool avisa o que falta.
 		decide: new Decide(env("TYPESAFE_API_KEY") ? new TypeSafeJudge({ apiKey: env("TYPESAFE_API_KEY"), http }) : undefined),
+		...(brain ? { aboutMember: new AboutMember(brain, log) } : {}),
 	};
 	const fitting = new FitAttachment(new HttpFileDownloader({ guard, http }), compressor, outbox, log);
 	const drawing = new GenerateImage(imageGenerator, outbox, systemClock, log);

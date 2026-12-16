@@ -5,7 +5,7 @@ from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 from datetime import datetime
 
-from brain.application.ports import EpisodeIndex, MessageLog
+from brain.application.ports import EpisodeIndex, LearningQueue, MemberDirectory, MessageLog
 from brain.domain.episodes import Episode, Message, segment
 
 Segmenter = Callable[..., tuple[list[Episode], list[Message]]]
@@ -28,18 +28,24 @@ class Ingest:
 		index: EpisodeIndex,
 		clock: Callable[[], datetime],
 		*,
+		queue: LearningQueue | None = None,
+		members: MemberDirectory | None = None,
 		batch_size: int = 500,
 		segmenter: Segmenter = segment,
 	) -> None:
 		self._log = log
 		self._index = index
 		self._clock = clock
+		self._queue = queue
+		self._members = members
 		self._batch_size = batch_size
 		self._segment = segmenter
 
 	async def accept(self, messages: Sequence[Message]) -> IngestReport:
 		"""Idempotente: o bot pode reenviar um lote sem duplicar nada."""
 		stored = await self._log.append(messages)
+		if self._members is not None and stored:
+			await self._members.record(stored)
 		episodes = 0
 		for channel_id in dict.fromkeys(m.channel_id for m in stored):
 			episodes += await self._index_channel(channel_id)
@@ -73,6 +79,8 @@ class Ingest:
 				return indexed
 			worth = [e for e in closed if e.worth_indexing]
 			await self._index.add(worth)
+			if self._queue is not None and worth:
+				await self._queue.enqueue(worth)
 			# So depois de indexar: se o indice falhar, a proxima rodada tenta o mesmo trecho.
 			await self._log.mark_indexed(channel_id, closed[-1].last_seq)
 			indexed += len(worth)

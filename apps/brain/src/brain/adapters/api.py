@@ -8,6 +8,7 @@ from fastapi import Depends, FastAPI, HTTPException, status
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from pydantic import AwareDatetime, BaseModel, Field
 
+from brain.application.about_member import DEFAULT_FACT_LIMIT, AboutMember
 from brain.application.ingest import Ingest
 from brain.application.search import DEFAULT_LIMIT, Search
 from brain.domain.episodes import Message
@@ -59,7 +60,40 @@ class SearchOut(BaseModel):
 	hits: list[HitOut]
 
 
-def create_app(*, ingest: Ingest, search: Search, api_key: str) -> FastAPI:
+class MemberOut(BaseModel):
+	author_id: str
+	display_name: str
+	names: list[str]
+	last_seen: datetime
+
+
+class MembersOut(BaseModel):
+	members: list[MemberOut]
+
+
+class MemberFactsSearchIn(BaseModel):
+	channel_id: str = Field(min_length=1)
+	member: str = Field(min_length=1)
+	query: str | None = None
+	limit: int = DEFAULT_FACT_LIMIT
+
+
+class FactOut(BaseModel):
+	id: str
+	kind: str
+	statement: str
+	source: str
+	evidence: list[str]
+	observed_at: datetime
+
+
+class MemberFactsSearchOut(BaseModel):
+	subject_id: str | None
+	display_name: str | None
+	facts: list[FactOut]
+
+
+def create_app(*, ingest: Ingest, search: Search, about: AboutMember, api_key: str) -> FastAPI:
 	app = FastAPI(title="elmatadore brain")
 	bearer = HTTPBearer(auto_error=False)
 
@@ -77,6 +111,21 @@ def create_app(*, ingest: Ingest, search: Search, api_key: str) -> FastAPI:
 	async def cursor(channel_id: str) -> CursorOut:  # pyright: ignore[reportUnusedFunction]
 		return CursorOut(seq=await ingest.cursor(channel_id))
 
+	@app.get("/v1/channels/{channel_id}/members", dependencies=protected)
+	async def channel_members(channel_id: str) -> MembersOut:  # pyright: ignore[reportUnusedFunction]
+		entries = await about.members_in_channel(channel_id)
+		return MembersOut(
+			members=[
+				MemberOut(
+					author_id=m.author_id,
+					display_name=m.display_name,
+					names=list(m.names),
+					last_seen=m.last_seen,
+				)
+				for m in entries
+			]
+		)
+
 	@app.post("/v1/messages", dependencies=protected)
 	async def messages(body: MessagesIn) -> IngestOut:  # pyright: ignore[reportUnusedFunction]
 		report = await ingest.accept([Message(**m.model_dump()) for m in body.messages])
@@ -90,6 +139,25 @@ def create_app(*, ingest: Ingest, search: Search, api_key: str) -> FastAPI:
 				HitOut(started_at=h.started_at, ended_at=h.ended_at, transcript=h.transcript, score=h.score)
 				for h in hits
 			]
+		)
+
+	@app.post("/v1/members/facts/search", dependencies=protected)
+	async def search_member_facts(body: MemberFactsSearchIn) -> MemberFactsSearchOut:  # pyright: ignore[reportUnusedFunction]
+		result = await about.facts(body.channel_id, body.member, query=body.query, limit=body.limit)
+		return MemberFactsSearchOut(
+			subject_id=result.subject_id,
+			display_name=result.display_name,
+			facts=[
+				FactOut(
+					id=f.id,
+					kind=f.kind,
+					statement=f.statement,
+					source=f.source,
+					evidence=list(f.evidence),
+					observed_at=f.observed_at,
+				)
+				for f in result.facts
+			],
 		)
 
 	return app
