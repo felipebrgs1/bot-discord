@@ -28,6 +28,8 @@ import { SqliteMemoryStore } from "@/adapters/out/sqlite/memory-store.ts";
 import { SqliteMessageStore } from "@/adapters/out/sqlite/message-store.ts";
 import { SqliteMetrics } from "@/adapters/out/sqlite/metrics.ts";
 import { SqliteSoulStore } from "@/adapters/out/sqlite/soul-store.ts";
+import { FfmpegCompressor } from "@/adapters/out/ffmpeg/ffmpeg-compressor.ts";
+import { HttpFileDownloader } from "@/adapters/out/web/file-downloader.ts";
 import { FirecrawlSearch } from "@/adapters/out/web/firecrawl-search.ts";
 import { DnsHostGuard } from "@/adapters/out/web/host-guard.ts";
 import { FfmpegImageShrinker } from "@/adapters/out/image/ffmpeg-image-shrinker.ts";
@@ -41,6 +43,7 @@ import { AgentMemory } from "@/application/agent-memory.ts";
 import { Decide } from "@/application/decide.ts";
 import { DownloadImages } from "@/application/download-images.ts";
 import { DownloadMedia } from "@/application/download-media.ts";
+import { FitAttachment } from "@/application/fit-attachment.ts";
 import { ElectionControl } from "@/application/election-control.ts";
 import { ElectionWatch } from "@/application/election-watch.ts";
 import { FeedMemory } from "@/application/feed-memory.ts";
@@ -135,6 +138,7 @@ export function compose(opts: ComposeOptions) {
 	const outbox = new FsOutbox(join(opts.root, "outbox"));
 	// Pesquisa: Tavily primeiro, Firecrawl de reserva; so entra quem tem chave no .env.
 	const http = opts.http ?? fetch;
+	const compressor = new FfmpegCompressor();
 	const searchers: WebSearch[] = [];
 	if (env("TAVILY_API_KEY")) searchers.push(new TavilySearch({ apiKey: env("TAVILY_API_KEY"), http }));
 	if (env("FIRECRAWL_API_KEY")) searchers.push(new FirecrawlSearch({ apiKey: env("FIRECRAWL_API_KEY"), http }));
@@ -155,7 +159,7 @@ export function compose(opts: ComposeOptions) {
 	});
 	const tools = {
 		research: new WebResearch(new WebSearchChain(searchers), fetcher),
-		media: new DownloadMedia(new YtDlpDownloader(env("YTDLP_BIN") || DEFAULT_YTDLP, outbox), guard, log),
+		media: new DownloadMedia(new YtDlpDownloader(env("YTDLP_BIN") || DEFAULT_YTDLP, outbox, compressor), guard, log),
 		recall: new Recall(messages, brain, log),
 		memory,
 		images: new GenerateImage(imageGenerator, outbox, systemClock, log),
@@ -163,8 +167,8 @@ export function compose(opts: ComposeOptions) {
 		// Decisao (choose, yes_or_no): TypeSafe; sem chave a tool avisa o que falta.
 		decide: new Decide(env("TYPESAFE_API_KEY") ? new TypeSafeJudge({ apiKey: env("TYPESAFE_API_KEY"), http }) : undefined),
 	};
-	const drawing = new GenerateImage(imageGenerator, outbox, systemClock, log,
-	);
+	const fitting = new FitAttachment(new HttpFileDownloader({ guard, http }), compressor, outbox, log);
+	const drawing = new GenerateImage(imageGenerator, outbox, systemClock, log);
 	// Modelo da conversa: AGENT_MODEL=provider/id no .env; vazio = padrao do pi.
 	const agentModelText = env("AGENT_MODEL").trim();
 	const agentModel = agentModelText ? parseModelRef(agentModelText) : undefined;
@@ -224,6 +228,7 @@ export function compose(opts: ComposeOptions) {
 		images: new DownloadImages(fetcher, new FfmpegImageShrinker()),
 		texts: new ReadTextFiles(fetcher),
 		media: tools.media,
+		fitting,
 		drawing,
 		prompting,
 		outbox: new OutboxDelivery(outbox, log),

@@ -1,27 +1,21 @@
 /**
  * MediaDownloader via yt-dlp para o outbox do canal. Sonda os formatos e baixa
- * a maior resolucao que cabe no teto (minimo 240p). Arquivo acima do teto e
- * recomprimido com ffmpeg (720p descendo ate 240p); se nao couber, descartado.
+ * a maior resolucao que cabe no teto (minimo 240p). Arquivo acima do teto vai
+ * para o MediaCompressor (ffmpeg); se nao couber, descartado.
  */
 
 import { execFile } from "node:child_process";
-import { mkdir, readdir, rename, rm, stat } from "node:fs/promises";
+import { mkdir, readdir, rm, stat } from "node:fs/promises";
 import { join } from "node:path";
 import type { MediaDownloader, MediaResult } from "@/application/ports/media-downloader.ts";
+import type { MediaCompressor } from "@/application/ports/media-compressor.ts";
 import type { Outbox } from "@/application/ports/outbox.ts";
-import { MEDIA_MIN_HEIGHT, type MediaFormat, pickMediaFormat } from "@/domain/media-quality.ts";
+import { MEDIA_MAX_BYTES, type MediaFormat, pickMediaFormat } from "@/domain/media-quality.ts";
 
-const MAX_BYTES = 20 << 20;
 /** Teto do download bruto no seletor de reserva (depois recomprime). */
 const DOWNLOAD_CAP_BYTES = 200 << 20;
 /** Tamanho desconhecido: ate 720p, que e onde a recompressao comeca. */
 const FALLBACK_FORMAT = "bv*[height<=720]+ba/b[height<=720]/bv*+ba/b";
-const COMPRESS_LADDER = [
-	[720, 96, 150],
-	[480, 64, 120],
-	[360, 48, 80],
-	[MEDIA_MIN_HEIGHT, 32, 50],
-] as const;
 /** Parte que o yt-dlp grava antes de juntar: <id>.f<formato>.<ext>. */
 const UNMERGED_PART = /\.f[^.]+\.[^.]+$/;
 const mb = (bytes: number) => (bytes / 1048576).toFixed(1);
@@ -34,11 +28,6 @@ function run(cmd: string, args: string[], timeoutMs: number): Promise<{ ok: bool
 			resolve(err ? { ok: false, out: out || err.message, stdout } : { ok: true, out, stdout });
 		});
 	});
-}
-
-export interface FfmpegTools {
-	ffmpeg: string;
-	ffprobe: string;
 }
 
 const numberOr = (v: unknown): number | null => (typeof v === "number" && Number.isFinite(v) ? v : null);
@@ -62,47 +51,15 @@ function parseProbe(json: string): { durationSec: number; formats: MediaFormat[]
 	};
 }
 
-async function compressToFit(path: string, maxBytes: number, tools: FfmpegTools): Promise<void> {
-	const probe = await run(tools.ffprobe, ["-v", "error", "-show_entries", "format=duration", "-of", "default=nw=1:nk=1", path], 30_000);
-	const duration = Number.parseFloat(probe.stdout.trim());
-	if (!probe.ok || !Number.isFinite(duration) || duration <= 0) throw new Error("duração ilegível");
-	const target = maxBytes * 0.92;
-	const out = `${path}.fit.mp4`;
-	for (const [height, audio, minVideoK] of COMPRESS_LADDER) {
-		const videoK = Math.max(minVideoK, Math.floor((target * 8) / duration / 1000 - audio));
-		await rm(out, { force: true });
-		const r = await run(
-			tools.ffmpeg,
-			[
-				"-y", "-hide_banner", "-loglevel", "error", "-i", path,
-				"-vf", `scale=-2:min(${height},ih)`,
-				"-c:v", "libx264", "-preset", "veryfast",
-				"-b:v", `${videoK}k`, "-maxrate", `${videoK}k`, "-bufsize", `${videoK * 2}k`,
-				"-c:a", "aac", "-b:a", `${audio}k`, "-movflags", "+faststart", out,
-			],
-			4 * 60_000,
-		);
-		if (!r.ok) continue;
-		const st = await stat(out).catch(() => null);
-		if (st && st.size <= maxBytes) {
-			await rm(path, { force: true });
-			await rename(out, path);
-			return;
-		}
-	}
-	await rm(out, { force: true });
-	throw new Error("não coube nem comprimido");
-}
-
 export class YtDlpDownloader implements MediaDownloader {
 	private readonly bin: string;
 	private readonly outbox: Outbox;
-	private readonly tools: FfmpegTools;
+	private readonly compressor: MediaCompressor;
 
-	constructor(bin: string, outbox: Outbox, tools: FfmpegTools = { ffmpeg: "ffmpeg", ffprobe: "ffprobe" }) {
+	constructor(bin: string, outbox: Outbox, compressor: MediaCompressor) {
 		this.bin = bin;
 		this.outbox = outbox;
-		this.tools = tools;
+		this.compressor = compressor;
 	}
 
 	/** Seletor -f: o melhor formato que cabe ou a reserva para recomprimir. */
@@ -115,7 +72,7 @@ export class YtDlpDownloader implements MediaDownloader {
 		} catch {
 			return { ok: true, format: FALLBACK_FORMAT };
 		}
-		return { ok: true, format: pickMediaFormat(probe.formats, probe.durationSec, MAX_BYTES) ?? FALLBACK_FORMAT };
+		return { ok: true, format: pickMediaFormat(probe.formats, probe.durationSec, MEDIA_MAX_BYTES) ?? FALLBACK_FORMAT };
 	}
 
 	async download(url: string, channelId: string): Promise<MediaResult> {
@@ -146,13 +103,13 @@ export class YtDlpDownloader implements MediaDownloader {
 			const path = join(dir, name);
 			const st = await stat(path).catch(() => null);
 			if (!st || st.isDirectory() || st.mtimeMs < started - 1000) continue;
-			if (st.size <= MAX_BYTES) {
+			if (st.size <= MEDIA_MAX_BYTES) {
 				files.push(`${name} (${st.size} bytes)`);
 				continue;
 			}
 			try {
-				await compressToFit(path, MAX_BYTES, this.tools);
-				files.push(`${name} (comprimido de ${mb(st.size)} MB p/ ${mb((await stat(path)).size)} MB)`);
+				const final = await this.compressor.compressToFit(path, MEDIA_MAX_BYTES);
+				files.push(`${name} (comprimido de ${mb(st.size)} MB p/ ${mb(final)} MB)`);
 			} catch (err) {
 				await rm(path, { force: true });
 				dropped.push(`${name} (${mb(st.size)} MB, não coube: ${err instanceof Error ? err.message : String(err)})`);

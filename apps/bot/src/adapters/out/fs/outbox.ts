@@ -34,4 +34,9 @@ export class FsOutbox implements Outbox {
 		await rename(partial, path);
 		return path;
 	}
+
+	/** O pending le o disco: so devolve o caminho de onde o chamador gravou. */
+	async adopt(channelId: string, name: string): Promise<string> {
+		return join(this.dirFor(channelId), basename(name));
+	}
 }

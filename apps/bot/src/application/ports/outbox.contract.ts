@@ -38,4 +38,12 @@ export function outboxContract(make: () => Promise<OutboxHarness>): void {
 		const { outbox } = await make();
 		expect(outbox.dirFor("../../etc")).not.toContain("..");
 	});
+
+	it("adopt registra arquivo gravado direto no disco", async () => {
+		const { outbox, put } = await make();
+		await put("canal-1", "v.mp4");
+		const path = await outbox.adopt("canal-1", "v.mp4");
+		expect(path.endsWith("v.mp4")).toBe(true);
+		expect(await outbox.pending("canal-1")).toContain(path);
+	});
 }

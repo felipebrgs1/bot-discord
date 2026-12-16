@@ -27,6 +27,12 @@ export class FakeOutbox implements Outbox {
 		return path;
 	}
 
+	async adopt(channelId: string, name: string): Promise<string> {
+		const path = `${this.dirFor(channelId)}/${name}`;
+		this.files.add(path);
+		return path;
+	}
+
 	put(channelId: string, name: string): void {
 		this.files.add(`${this.dirFor(channelId)}/${name}`);
 	}

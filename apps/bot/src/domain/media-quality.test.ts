@@ -1,5 +1,5 @@
 import { describe, expect, it } from "bun:test";
-import { MEDIA_MIN_HEIGHT, type MediaFormat, pickMediaFormat } from "./media-quality.ts";
+import { MEDIA_MAX_BYTES, MEDIA_MIN_HEIGHT, MEDIA_SOURCE_CAP_BYTES, type MediaFormat, isMediaFile, pickMediaFormat, safeMediaName } from "./media-quality.ts";
 
 const MB = 1 << 20;
 const video = (id: string, height: number, bytes: number | null, tbrKbps: number | null = null): MediaFormat => ({
@@ -46,5 +46,45 @@ describe("pickMediaFormat", () => {
 
 	it("sem tamanho nem bitrate nao arrisca", () => {
 		expect(pickMediaFormat([muxed("m", 720, null), video("v", 480, null)], 0, 20 * MB)).toBeNull();
+	});
+});
+
+describe("isMediaFile", () => {
+	it("aceita por content-type de video", () => {
+		expect(isMediaFile("clip.bin", "video/mp4")).toBe(true);
+	});
+
+	it("aceita por extensao de video", () => {
+		expect(isMediaFile("clip.mov", null)).toBe(true);
+		expect(isMediaFile("clip.MP4", "application/octet-stream")).toBe(true);
+	});
+
+	it("recusa imagem, texto e arquivo sem extensao", () => {
+		expect(isMediaFile("foto.png", "image/png")).toBe(false);
+		expect(isMediaFile("notas.md", "text/markdown")).toBe(false);
+		expect(isMediaFile("semext", null)).toBe(false);
+	});
+});
+
+describe("safeMediaName", () => {
+	it("descarta caminho e fica so com o nome final", () => {
+		expect(safeMediaName("../../etc/passwd.mp4")).toBe("passwd.mp4");
+		expect(safeMediaName("C:\\Users\\eu\\video.mov")).toBe("video.mov");
+	});
+
+	it("descarta nome escondido e vazio cai no padrao", () => {
+		expect(safeMediaName("..hidden.mp4")).toBe("hidden.mp4");
+		expect(safeMediaName("")).toBe("video.mp4");
+		expect(safeMediaName("..")).toBe("video.mp4");
+	});
+});
+
+describe("MEDIA_MAX_BYTES", () => {
+	it("e o teto de anexo de 20 MB", () => {
+		expect(MEDIA_MAX_BYTES).toBe(20 * MB);
+	});
+
+	it("e o teto de fonte aceita e 200 MB", () => {
+		expect(MEDIA_SOURCE_CAP_BYTES).toBe(200 * MB);
 	});
 });

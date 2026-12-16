@@ -1,6 +1,7 @@
 import { describe, expect, it, vi } from "bun:test";
 import { DownloadImages } from "@/application/download-images.ts";
 import { DownloadMedia } from "@/application/download-media.ts";
+import { FitAttachment } from "@/application/fit-attachment.ts";
 import { ElectionControl } from "@/application/election-control.ts";
 import { GenerateImage } from "@/application/generate-image.ts";
 import { ImagePromptWriter } from "@/application/image-prompt.ts";
@@ -44,7 +45,15 @@ const catalog: GameCatalog = {
 	magnet: async () => "magnet:?xt=urn:btih:HASH123",
 };
 
-function setup(opts: { routes?: [RegExp, FakeRoute][]; guild?: string; media?: MediaResult; drawFails?: string } = {}) {
+function setup(
+	opts: {
+		routes?: [RegExp, FakeRoute][];
+		guild?: string;
+		media?: MediaResult;
+		drawFails?: string;
+		anexo?: { bytes?: number; compressTo?: number; downloadFails?: string; compressFails?: string };
+	} = {},
+) {
 	const clock = new FakeClock(0);
 	const logger = new FakeLogger();
 	const config = new FakeConfigStore({ discord: { guild_id: opts.guild ?? "g1", channel_ids: ["c1"], admin_ids: ["dono"] } });
@@ -80,6 +89,26 @@ function setup(opts: { routes?: [RegExp, FakeRoute][]; guild?: string; media?: M
 			},
 		},
 		{ assertPublic: async () => undefined },
+		logger,
+	);
+	const fitDownloads: [string, string][] = [];
+	const fitCompress: [string, number][] = [];
+	const fitting = new FitAttachment(
+		{
+			download: async (url, destPath) => {
+				fitDownloads.push([url, destPath]);
+				if (opts.anexo?.downloadFails) throw new Error(opts.anexo.downloadFails);
+				return opts.anexo?.bytes ?? 10;
+			},
+		},
+		{
+			compressToFit: async (path, maxBytes) => {
+				fitCompress.push([path, maxBytes]);
+				if (opts.anexo?.compressFails) throw new Error(opts.anexo.compressFails);
+				return opts.anexo?.compressTo ?? 500;
+			},
+		},
+		outbox,
 		logger,
 	);
 	const prompts: string[] = [];
@@ -146,6 +175,7 @@ function setup(opts: { routes?: [RegExp, FakeRoute][]; guild?: string; media?: M
 		images: new DownloadImages(new FakePageFetcher(opts.routes ?? [PNG]), new FakeImageShrinker()),
 		texts: new ReadTextFiles(texts),
 		media,
+		fitting,
 		drawing,
 		prompting,
 		outbox: new OutboxDelivery(outbox, logger),
@@ -162,7 +192,7 @@ function setup(opts: { routes?: [RegExp, FakeRoute][]; guild?: string; media?: M
 		await new Promise((r) => setTimeout(r, 10));
 		await replies.idle();
 	};
-	return { gw, clock, config, asked, turns, texts, messages, outbox, downloads, prompts, receive, logger, handlers, channelSends, nudged, threads, threadSends };
+	return { gw, clock, config, asked, turns, texts, messages, outbox, downloads, fitDownloads, fitCompress, prompts, receive, logger, handlers, channelSends, nudged, threads, threadSends };
 }
 
 function message(over: Record<string, unknown> = {}) {
@@ -494,8 +524,8 @@ describe("/lista", () => {
 	});
 });
 
-const baixar = (url: string, over: Record<string, unknown> = {}) =>
-	interaction({ commandName: "baixar", options: { getString: () => url }, ...over });
+const baixar = (url: string | null, over: Record<string, unknown> = {}, file: Record<string, unknown> | null = null) =>
+	interaction({ commandName: "baixar", options: { getString: () => url, getAttachment: () => file }, ...over });
 
 describe("/baixar", () => {
 	it("baixa e responde com o video anexado, sem agente, e registra no historico", async () => {
@@ -547,8 +577,60 @@ describe("/baixar", () => {
 		expect(ix.reply.mock.calls[0]?.[0]).toMatchObject({ ephemeral: true });
 		expect(downloads).toEqual([]);
 	});
-});
 
+	it("anexo dentro do teto: envia o arquivo e registra no historico", async () => {
+		const { gw, messages, outbox, fitDownloads, fitCompress } = setup({ anexo: { bytes: 3 << 20 } });
+		const ix = baixar(null, {}, { name: "clip.mp4", contentType: "video/mp4", url: "https://cdn.test/v", size: 3 << 20 });
+		await gw.onInteraction(ix as never);
+		expect(ix.deferReply).toHaveBeenCalledTimes(1);
+		expect(ix.editReply.mock.calls[0]?.[0]).toEqual({ files: [{ attachment: "/outbox/c1/clip.mp4" }] });
+		expect(outbox.discarded).toEqual(["/outbox/c1/clip.mp4"]);
+		expect(fitDownloads).toEqual([["https://cdn.test/v", "/outbox/c1/clip.mp4"]]);
+		expect(fitCompress).toEqual([]);
+		expect(messages.messages.map((m) => m.body)).toEqual(["/baixar [arquivo clip.mp4]"]);
+	});
+
+	it("anexo acima do teto: comprime antes de enviar", async () => {
+		const { gw, fitCompress } = setup({ anexo: { bytes: 25 << 20, compressTo: 500 } });
+		const ix = baixar(null, {}, { name: "clip.mp4", contentType: "video/mp4", url: "https://cdn.test/v", size: 25 << 20 });
+		await gw.onInteraction(ix as never);
+		expect(fitCompress).toEqual([["/outbox/c1/clip.mp4", 20 << 20]]);
+		expect(ix.editReply.mock.calls[0]?.[0]).toEqual({ files: [{ attachment: "/outbox/c1/clip.mp4" }] });
+	});
+
+	it("anexo que falha no download edita com o motivo", async () => {
+		const { gw } = setup({ anexo: { downloadFails: "HTTP 404" } });
+		const ix = baixar(null, {}, { name: "clip.mp4", contentType: "video/mp4", url: "https://cdn.test/v" });
+		await gw.onInteraction(ix as never);
+		expect(String(ix.editReply.mock.calls[0]?.[0])).toBe("erro no download: HTTP 404");
+	});
+
+	it("anexo que nao e video edita com o motivo", async () => {
+		const { gw, fitDownloads } = setup();
+		const ix = baixar(null, {}, { name: "foto.png", contentType: "image/png", url: "https://cdn.test/f" });
+		await gw.onInteraction(ix as never);
+		expect(String(ix.editReply.mock.calls[0]?.[0])).toContain("só aceito arquivo de vídeo");
+		expect(fitDownloads).toEqual([]);
+	});
+
+	it("sem url e sem arquivo recebe efemero sem baixar", async () => {
+		const { gw, fitDownloads } = setup();
+		const ix = baixar(null);
+		await gw.onInteraction(ix as never);
+		expect(ix.deferReply).not.toHaveBeenCalled();
+		expect(ix.reply.mock.calls[0]?.[0]).toMatchObject({ ephemeral: true });
+		expect(fitDownloads).toEqual([]);
+	});
+
+	it("url e arquivo juntos recebe efemero", async () => {
+		const { gw } = setup();
+		const ix = baixar("https://x.com/a", {}, { name: "clip.mp4", contentType: "video/mp4", url: "https://cdn.test/v" });
+		await gw.onInteraction(ix as never);
+		expect(ix.deferReply).not.toHaveBeenCalled();
+		expect(ix.reply.mock.calls[0]?.[0]).toMatchObject({ content: "manda só um: link ou arquivo.", ephemeral: true });
+	});
+
+});
 const gerar = (prompt: string, over: Record<string, unknown> = {}) =>
 	interaction({ commandName: "gerar", options: { getString: () => prompt }, ...over });
 

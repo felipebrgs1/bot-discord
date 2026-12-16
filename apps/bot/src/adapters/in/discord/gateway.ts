@@ -15,6 +15,7 @@ import {
 import type { DownloadImages } from "@/application/download-images.ts";
 import type { ReadTextFiles } from "@/application/read-text-files.ts";
 import type { DownloadMedia } from "@/application/download-media.ts";
+import type { FitAttachment } from "@/application/fit-attachment.ts";
 import type { ElectionControl } from "@/application/election-control.ts";
 import type { GenerateImage } from "@/application/generate-image.ts";
 import type { ImagePromptWriter } from "@/application/image-prompt.ts";
@@ -96,6 +97,8 @@ export interface GatewayDeps {
 	/** Anexos de texto (message.txt, .md) da mensagem e da respondida. */
 	texts: ReadTextFiles;
 	media: DownloadMedia;
+	/** Anexo do /baixar: baixa para o outbox e comprime se passar do teto. */
+	fitting: FitAttachment;
 	/** Gerador do /gerar (OpenRouter). */
 	drawing: GenerateImage;
 	/** Reescreve o pedido do /gerar com o contexto do canal. */
@@ -200,9 +203,18 @@ export class DiscordGateway {
 		await interaction.reply({ content, ephemeral: true });
 	}
 
-	/** /baixar: video como anexo da resposta (1o arquivo) e follow-ups (resto). */
+	/** /baixar: por URL (plataformas) ou por anexo (comprime se passar do teto); anexo na resposta e follow-ups. */
 	private async onBaixar(interaction: ChatInputCommandInteraction): Promise<void> {
-		const url = interaction.options.getString("url", true).trim();
+		const file = interaction.options.getAttachment("arquivo");
+		const url = interaction.options.getString("url")?.trim() || "";
+		if (!file && !url) {
+			await interaction.reply({ content: "manda um link ou anexa um vídeo no /baixar.", ephemeral: true }).catch(() => undefined);
+			return;
+		}
+		if (file && url) {
+			await interaction.reply({ content: "manda só um: link ou arquivo.", ephemeral: true }).catch(() => undefined);
+			return;
+		}
 		try {
 			// yt-dlp + recompressao levam bem mais que 3s.
 			await interaction.deferReply();
@@ -211,9 +223,17 @@ export class DiscordGateway {
 				authorId: interaction.user.id,
 				authorName: interaction.user.username,
 				messageId: interaction.id,
-				body: `/baixar ${url}`,
+				body: file ? `/baixar [arquivo ${file.name}]` : `/baixar ${url}`,
 			});
-			const outcome = await this.deps.media.fetch(url, interaction.channelId);
+			const outcome = file
+				? await this.deps.fitting.run({
+						url: file.url,
+						name: file.name ?? "video.mp4",
+						contentType: file.contentType,
+						size: file.size,
+						channelId: interaction.channelId,
+					})
+				: await this.deps.media.fetch(url, interaction.channelId);
 			if (!outcome.ok) {
 				await interaction.editReply(outcome.text);
 				return;

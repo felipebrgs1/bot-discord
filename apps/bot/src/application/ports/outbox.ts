@@ -7,4 +7,6 @@ export interface Outbox {
 	discard(path: string): Promise<void>;
 	/** Grava um arquivo (conteudo em base64) no outbox do canal; devolve o caminho. */
 	save(channelId: string, name: string, base64: string): Promise<string>;
+	/** Registra no outbox um arquivo que o chamador ja gravou no disco; devolve o caminho. */
+	adopt(channelId: string, name: string): Promise<string>;
 }

@@ -117,19 +117,20 @@ Problema que resolve: com Discord, painel, tools do agente e agendador chamando 
 src/
   domain/          regras puras: settings, roles, trigger, cooldown, reply-split,
                    memory (blocos com teto, edicao, revisao, turno), soul, game, media-policy,
-                   html-text, http-url, image, media-quality, message, turn, swarm,
+                   html-text, http-url, image, media-quality (teto de anexo, video, nome seguro), message, turn, swarm,
                    idle-nudge (cutucao de canal parado), verdict (escolha, sim ou nao),
                    text-file (anexo de texto), election (apuracao de presidente)
   application/
     ports/         interfaces das portas de saida + suites de contrato
     *.ts           casos de uso: ReplyToMessage, TextCommands, Persona, MessageLog,
                    AgentMemory, ReviewMemory, Recall, FeedMemory, WebResearch, SearchGames, DownloadMedia,
-                   DownloadImages, ReadTextFiles, GenerateImage, ImagePromptWriter, OutboxDelivery, WebChat, Swarm, Panel,
+                   FitAttachment, DownloadImages, ReadTextFiles, GenerateImage, ImagePromptWriter, OutboxDelivery, WebChat, Swarm, Panel,
                    IdleNudge, NudgeControl, Decide, ElectionWatch, ElectionControl
   adapters/
     in/            discord (gateway, anexos, /lista, /baixar, /gerar, /cutucar, /apuracao, ReplyTarget), http-panel,
                    pi-tools (tools do agente), scheduler (revisao de memoria, laco de tick)
-    out/           sqlite, pi-agent, web (fetcher, guarda SSRF, busca Tavily/Firecrawl, Skidrow),
+    out/           sqlite, pi-agent, web (fetcher e file-downloader, guarda SSRF, busca Tavily/Firecrawl, Skidrow),
+                   ffmpeg (compressor de video),
                    llm (extrator), brain (servico de memoria), codex (GPT Image pela assinatura),
                    openrouter (imagem do /gerar), typesafe (decisao do choose/yes_or_no), tse (resultado da eleicao), ytdlp,
                    fs (outbox), log, clock
@@ -162,7 +163,7 @@ main -> adapters -> application -> domain
 - Turno do agente em duas partes (`ChatRequest`): `text` fica na conversa (quem fala e o que disse); `context` vale so naquele turno (memoria de quem fala, conversa recente) e o adapter nao o reenvia nos seguintes.
 - O pi e um adapter como outro qualquer: `adapters/out/pi-agent` implementa `ChatAgent`, `ChatSessions` e `SubAgents` (sessoes efemeras do `/swarm`); `adapters/in/pi-tools` expoe casos de uso como tools do agente (`defineTool`).
 
-Portas de saida: `ChatAgent`, `ChatSessions`, `Clock`, `ConfigStore`, `ElectionResults`, `EpisodeSearch`, `GameCatalog`, `HistorySearch`, `HostGuard`, `ImageGenerator`, `Judge`, `LearningExtractor`, `LogFeed`, `Logger`, `MediaDownloader`, `MemoryAdmin`, `MemoryStore`, `MessageFeed`, `MessageStore`, `MetricsQuery`, `MetricsSink`, `Outbox`, `PageFetcher`, `SoulStore`, `SubAgents`, `WebSearch`.
+Portas de saida: `ChatAgent`, `ChatSessions`, `Clock`, `ConfigStore`, `ElectionResults`, `EpisodeSearch`, `FileDownloader`, `GameCatalog`, `HistorySearch`, `HostGuard`, `ImageGenerator`, `Judge`, `LearningExtractor`, `LogFeed`, `Logger`, `MediaCompressor`, `MediaDownloader`, `MemoryAdmin`, `MemoryStore`, `MessageFeed`, `MessageStore`, `MetricsQuery`, `MetricsSink`, `Outbox`, `PageFetcher`, `SoulStore`, `SubAgents`, `WebSearch`.
 
 ### Nova porta ou adapter (roteiro)
 

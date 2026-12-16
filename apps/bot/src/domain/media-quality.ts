@@ -5,6 +5,27 @@
 
 export const MEDIA_MIN_HEIGHT = 240;
 
+/** Teto de anexo do Discord: vale para download, compressao e anexo do usuario. */
+export const MEDIA_MAX_BYTES = 20 << 20;
+
+/** Teto do arquivo-fonte aceito para recompressao (o anexo do usuario). */
+export const MEDIA_SOURCE_CAP_BYTES = 200 << 20;
+
+const VIDEO_EXTENSIONS = new Set(["mp4", "mov", "mkv", "webm", "m4v", "avi", "mpg", "mpeg", "wmv", "flv", "ts", "3gp"]);
+
+/** Anexo do /baixar: video por content-type ou extensao. */
+export function isMediaFile(name: string, contentType: string | null | undefined): boolean {
+	if (contentType?.startsWith("video/")) return true;
+	const dot = name.lastIndexOf(".");
+	return dot > 0 && VIDEO_EXTENSIONS.has(name.slice(dot + 1).toLowerCase());
+}
+
+/** Nome do anexo sem caminho (nem Windows), sem pontos iniciais e sem vazio. */
+export function safeMediaName(name: string): string {
+	const base = (name.split(/[\\/]/).pop() ?? "").replace(/^\.+/, "").trim();
+	return base || "video.mp4";
+}
+
 /** Formato oferecido pela plataforma (traduzido pelo adapter). */
 export interface MediaFormat {
 	id: string;
