@@ -12,7 +12,6 @@ const keyOf = (scope: MemoryScope, ownerId: string) => `${scope}:${ownerId}`;
 export class FakeMemoryStore implements MemoryStore, MemoryAdmin {
 	readonly versionRows: VersionRow[] = [];
 	private readonly blocksByKey = new Map<string, MemoryBlockRecord>();
-	private readonly cursors = new Map<string, number>();
 	private tick = 0;
 
 	read(ref: MemoryBlockRef): string[] {
@@ -23,14 +22,6 @@ export class FakeMemoryStore implements MemoryStore, MemoryAdmin {
 		const at = this.now();
 		this.blocksByKey.set(keyOf(ref.scope, ref.ownerId), { ...ref, name: ref.ownerId, entries: [...entries], updatedAt: at });
 		this.versionRows.push({ id: this.versionRows.length + 1, ...ref, entries: [...entries], reason, createdAt: at });
-	}
-
-	cursor(channelId: string): number {
-		return this.cursors.get(channelId) ?? 0;
-	}
-
-	setCursor(channelId: string, seq: number): void {
-		this.cursors.set(channelId, seq);
 	}
 
 	blocks(): MemoryBlockRecord[] {

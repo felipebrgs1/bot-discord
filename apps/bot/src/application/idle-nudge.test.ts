@@ -27,7 +27,7 @@ function setup(opts: { channelIds?: string[]; nudge?: Partial<NudgeConfig> } = {
 			channelIds: opts.channelIds ?? ["c1"],
 			nudge: { ...defaultSettings().nudge, ...opts.nudge },
 		}),
-		instructionsFor: (channelId) => `voz do bot em ${channelId}`,
+		instructionsFor: async (channelId) => `voz do bot em ${channelId}`,
 		send: async (channelId, chunks) => {
 			if (sendFails) throw new Error("sem permissao");
 			sent.push([channelId, chunks]);

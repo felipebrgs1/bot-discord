@@ -44,13 +44,6 @@ describe("Panel.meta", () => {
 		expect(panel.meta()).toEqual({ model: "(padrão do pi)", role: "admin" });
 		expect(setup("openai-codex/gpt-6-luna").panel.meta().model).toBe("openai-codex/gpt-6-luna");
 	});
-
-	it("chat.model do config e o da consolidacao, nao o da conversa", () => {
-		const { panel, config } = setup("p/conversa");
-		config.set("chat.model", "consolidacao");
-		expect(panel.meta().model).toBe("p/conversa");
-		expect(panel.model()).toBe("consolidacao");
-	});
 });
 
 describe("Panel.logs", () => {
@@ -119,13 +112,5 @@ describe("Panel: formulario do Discord", () => {
 		panel.saveDiscordForm({ guild_id: "g9" });
 		expect(forgotten).toEqual([]);
 		expect(panel.discordForm().channel_ids).toEqual([]);
-	});
-});
-
-describe("Panel: modelo", () => {
-	it("setModel troca o chat.model", () => {
-		const { panel } = setup();
-		panel.setModel("x-model");
-		expect(panel.model()).toBe("x-model");
 	});
 });

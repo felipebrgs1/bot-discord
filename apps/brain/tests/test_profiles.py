@@ -1,8 +1,9 @@
 from datetime import timedelta
 
 from brain.domain.facts import Fact
-from brain.domain.profiles import Profile, fallback_profile_text, should_refresh
+from brain.domain.profiles import Profile, compose_group_card, fallback_profile_text, should_refresh
 
+from .contracts import make_fact
 from .helpers import later
 
 
@@ -43,3 +44,20 @@ def test_fallback_ordena_bordoes_e_relacoes_por_ultimo_e_respeita_teto():
 	short = fallback_profile_text(facts, max_chars=80)
 	assert "café" in short
 	assert "é isso aí" not in short
+
+
+def test_cartao_do_grupo_poe_as_licoes_primeiro_e_corta_o_resto_no_teto():
+	lessons = [make_fact("l1", "Não chamar o Caio de Kaio.", kind="licao")]
+	card = compose_group_card(lessons, "O grupo adora sextou. " * 40, max_chars=300)
+	assert card.startswith("Correções feitas ao bot")
+	assert card.index("Não chamar o Caio de Kaio.") < card.index("O grupo adora sextou.")
+	assert len(card) <= 300
+
+
+def test_cartao_do_grupo_sem_licao_e_so_o_corpo():
+	assert compose_group_card([], "Sextou é sagrado.", max_chars=300) == "Sextou é sagrado."
+
+
+def test_licao_substituida_nao_entra_no_cartao():
+	old = make_fact("l1", "Chamar de Kaio.", kind="licao", status="superseded")
+	assert compose_group_card([old], "", max_chars=300) == ""

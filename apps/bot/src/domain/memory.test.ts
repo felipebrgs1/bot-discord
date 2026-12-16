@@ -4,25 +4,10 @@ import {
 	blockSize,
 	MEMORY_LIMITS,
 	memoryBlockText,
-	parseReviewEdits,
-	reviewPrompt,
 	replaceBlock,
 	turnParts,
 	turnText,
 } from "./memory.ts";
-import type { StoredMessage } from "./message.ts";
-
-const line = (seq: number, authorId: string, authorName: string, body: string, fromBot = false): StoredMessage => ({
-	seq,
-	channelId: "c1",
-	authorId,
-	authorName,
-	messageId: `m${seq}`,
-	body,
-	replyTo: null,
-	createdAt: `2026-09-20T10:0${seq}:00Z`,
-	fromBot,
-});
 
 describe("applyMemoryEdit", () => {
 	it("add acrescenta a entrada no fim, numa linha so", () => {
@@ -207,61 +192,5 @@ describe("turnText", () => {
 
 	it("sem contexto e so a mensagem", () => {
 		expect(turnText(turnParts(base))).toBe("[mensagem de Ana (id u1)]\no que vc achou?");
-	});
-});
-
-describe("reviewPrompt", () => {
-	it("mostra os blocos atuais com o uso e marca fala de bot", () => {
-		const prompt = reviewPrompt(
-			[line(1, "u1", "ana", "larguei o LoL"), line(2, "b1", "elmatadore", "o Bruno e corintiano", true)],
-			{ group: ["sextou é sagrado"], people: [{ personId: "u1", name: "ana", entries: ["joga LoL"] }] },
-		);
-		expect(prompt).toContain(`[memória do grupo] (16/${MEMORY_LIMITS.group})`);
-		expect(prompt).toContain(`[memória de ana (person_id u1)] (8/${MEMORY_LIMITS.user})`);
-		expect(prompt).toContain("ana (u1): larguei o LoL");
-		expect(prompt).toContain("[bot] elmatadore (b1): o Bruno e corintiano");
-		expect(prompt).toMatch(/\[bot\].*nunca/i);
-	});
-});
-
-describe("parseReviewEdits", () => {
-	it("traduz as edicoes validas para cada bloco", () => {
-		const edits = parseReviewEdits(
-			{
-				edits: [
-					{ target: "group", action: "add", content: "sextou é sagrado" },
-					{ target: "user", person_id: "u1", action: "replace", old_text: "LoL", content: "largou o LoL" },
-					{ target: "user", person_id: "u1", action: "remove", old_text: "spoiler" },
-				],
-			},
-			"c1",
-			["u1"],
-		);
-		expect(edits).toEqual([
-			{ ref: { scope: "group", ownerId: "c1" }, edit: { action: "add", content: "sextou é sagrado" } },
-			{ ref: { scope: "user", ownerId: "u1" }, edit: { action: "replace", oldText: "LoL", content: "largou o LoL" } },
-			{ ref: { scope: "user", ownerId: "u1" }, edit: { action: "remove", oldText: "spoiler" } },
-		]);
-	});
-
-	it("descarta pessoa que nao falou no lote, acao desconhecida e campos faltando", () => {
-		const edits = parseReviewEdits(
-			{
-				edits: [
-					{ target: "user", person_id: "u9", action: "add", content: "x" },
-					{ target: "group", action: "apagar_tudo" },
-					{ target: "group", action: "replace", content: "sem old_text" },
-					{ target: "nada", action: "add", content: "x" },
-				],
-			},
-			"c1",
-			["u1"],
-		);
-		expect(edits).toEqual([]);
-	});
-
-	it("resposta fora do formato vira lista vazia", () => {
-		expect(parseReviewEdits(null, "c1", [])).toEqual([]);
-		expect(parseReviewEdits({ edits: "x" }, "c1", [])).toEqual([]);
 	});
 });

@@ -5,13 +5,13 @@
  *
  * Conventions (same as the Go bot):
  * - append-only migrations, tracked in `schema_migrations`
- * - WAL mode so the consolidation worker can write while the gateway reads
+ * - WAL mode so background writers (tick loops) can write while the gateway reads
  * - FTS5 (unicode61, good for PT-BR) for history search
  */
 
 import { DatabaseSync } from "node:sqlite";
 
-export const CURRENT_SCHEMA_VERSION = 8;
+export const CURRENT_SCHEMA_VERSION = 9;
 
 interface Migration {
 	version: number;
@@ -342,6 +342,14 @@ CREATE TABLE memory_block_versions (
 CREATE INDEX memory_block_versions_owner ON memory_block_versions(scope, owner_id);
 DELETE FROM memory_cursors;
 INSERT INTO memory_cursors (channel_id, last_rowid) SELECT channel_id, MAX(rowid) FROM messages GROUP BY channel_id;
+`,
+	},
+	{
+		version: 9,
+		name: "drop-memory-cursors",
+		sql: `
+-- A revisao de memoria saiu do bot (agora e o servico de memoria): sem cursor.
+DROP TABLE memory_cursors;
 `,
 	},
 ];

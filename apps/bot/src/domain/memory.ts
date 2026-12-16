@@ -5,8 +5,6 @@
  * erro que obriga a consolidar (juntar ou apagar) em vez de empilhar.
  */
 
-import type { StoredMessage } from "./message.ts";
-
 export type MemoryScope = "group" | "user";
 
 /** Bloco do grupo (ownerId = canal) ou de uma pessoa (ownerId = id do Discord). */
@@ -171,63 +169,4 @@ export function turnParts(turn: TurnInput, maxRecentChars = 2000): TurnParts {
 /** Turno inteiro num texto so, para sessao de uma pergunta (sem conversa onde guardar). */
 export function turnText({ context, message }: TurnParts): string {
 	return context ? `${context}\n${message}` : message;
-}
-
-export interface ReviewBlocks {
-	group: readonly string[];
-	people: readonly { personId: string; name: string; entries: readonly string[] }[];
-}
-
-/** Revisao em segundo plano: o modelo ve o lote e os blocos e propoe edicoes. */
-export function reviewPrompt(batch: readonly StoredMessage[], blocks: ReviewBlocks): string {
-	const lines = batch.map(
-		(m) =>
-			`[${m.createdAt.slice(0, 16).replace("T", " ")}] ${m.fromBot ? "[bot] " : ""}${m.authorName} (${m.authorId}): ${m.body.slice(0, 800)}`,
-	);
-	const current = [
-		memoryBlockText("memória do grupo", blocks.group, MEMORY_LIMITS.group),
-		...blocks.people.map((p) => memoryBlockText(`memória de ${p.name} (person_id ${p.personId})`, p.entries, MEMORY_LIMITS.user)),
-	];
-	return `Você cuida da memória durável de um bot de Discord. A memória é pequena de propósito e entra inteira em toda conversa.
-Responda SÓ com JSON: {"edits": [...]}. Sem nada para mudar: {"edits": []} (o caso mais comum).
-Cada edit: {"target": "group|user", "person_id": "id (só em user)", "action": "add|replace|remove", "old_text": "trecho único da entrada (replace/remove)", "content": "frase curta (add/replace)"}.
-Memória atual:
-${current.join("\n")}
-Regras:
-- Só o que é durável e útil em conversa futura: correção que alguém fez ao bot, preferência declarada, fato estável sobre a pessoa ou o grupo, piada interna recorrente. Papo do dia, notícia, opinião passageira e o que já está na memória = nada.
-- target user só para o que a própria pessoa disse de si (person_id = autor da mensagem). O resto é group.
-- Fato que mudou: replace na entrada antiga, nunca uma entrada nova parecida.
-- Respeite o teto entre parênteses: se não couber, junte entradas parecidas (replace) ou apague a de menor valor (remove) antes do add.
-- Linha marcada [bot] é fala de bot: nunca vira memória; só a correção que as pessoas fazem a ela.
-Mensagens:
-${lines.join("\n")}`;
-}
-
-export interface ReviewEdit {
-	ref: MemoryBlockRef;
-	edit: MemoryEdit;
-}
-
-const str = (v: unknown): string => (typeof v === "string" ? v : "");
-
-/** Edicoes validas do JSON da revisao; pessoa so se falou no lote. */
-export function parseReviewEdits(raw: unknown, channelId: string, authorIds: readonly string[]): ReviewEdit[] {
-	const list = (raw as { edits?: unknown } | null)?.edits;
-	if (!Array.isArray(list)) return [];
-	const out: ReviewEdit[] = [];
-	for (const item of list as Record<string, unknown>[]) {
-		const target = str(item["target"]);
-		const person = str(item["person_id"]);
-		let ref: MemoryBlockRef;
-		if (target === "group") ref = { scope: "group", ownerId: channelId };
-		else if (target === "user" && authorIds.includes(person)) ref = { scope: "user", ownerId: person };
-		else continue;
-		const action = str(item["action"]);
-		const content = str(item["content"]);
-		const oldText = str(item["old_text"]);
-		if (action === "add" && content) out.push({ ref, edit: { action, content } });
-		else if (action === "replace" && oldText && content) out.push({ ref, edit: { action, oldText, content } });
-		else if (action === "remove" && oldText) out.push({ ref, edit: { action, oldText } });
-	}
-	return out;
 }

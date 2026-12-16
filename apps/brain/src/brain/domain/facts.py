@@ -13,22 +13,61 @@ from typing import Literal, TypeGuard
 
 from brain.domain.episodes import Episode
 
-FactKind = Literal["gosto", "opiniao", "fato", "habito", "relacao", "bordao"]
-FactSource = Literal["self", "other"]
+PersonKind = Literal["gosto", "opiniao", "fato", "habito", "relacao", "bordao"]
+GroupKind = Literal["piada_interna", "combinado", "evento"]
+LessonKind = Literal["licao"]
+FactKind = PersonKind | GroupKind | LessonKind
+FactSource = Literal["self", "other", "legacy"]
 FactStatus = Literal["active", "superseded"]
 ReconcileAction = Literal["add", "update", "supersede", "noop"]
 
-FACT_KINDS: tuple[FactKind, ...] = ("gosto", "opiniao", "fato", "habito", "relacao", "bordao")
-FACT_SOURCES: tuple[FactSource, ...] = ("self", "other")
+PERSON_KINDS: tuple[PersonKind, ...] = ("gosto", "opiniao", "fato", "habito", "relacao", "bordao")
+GROUP_KINDS: tuple[GroupKind, ...] = ("piada_interna", "combinado", "evento")
+LESSON_KIND: LessonKind = "licao"
+FACT_KINDS: tuple[FactKind, ...] = (*PERSON_KINDS, *GROUP_KINDS, LESSON_KIND)
+# O extrator so produz self/other; `legacy` entra so pela importacao dos blocos antigos do bot.
+FACT_SOURCES: tuple[FactSource, ...] = ("self", "other", "legacy")
+EXTRACTED_SOURCES: tuple[FactSource, ...] = ("self", "other")
 MAX_STATEMENT_CHARS = 200
 
+BOT_SUBJECT = "bot"
+"""Dono das licoes: correcoes que o grupo fez ao bot."""
+_GROUP_PREFIX = "group:"
 
-def _is_kind(value: str) -> TypeGuard[FactKind]:
+
+def group_subject(channel_id: str) -> str:
+	"""Dono dos fatos que sao do grupo (e nao de uma pessoa): `group:<channel_id>`."""
+	return f"{_GROUP_PREFIX}{channel_id}"
+
+
+def is_group_subject(subject_id: str) -> bool:
+	return subject_id.startswith(_GROUP_PREFIX)
+
+
+def profile_owner(channel_id: str, subject_id: str) -> str:
+	"""Quem tem o cartao afetado por um fato: licoes do bot entram no cartao do grupo."""
+	return group_subject(channel_id) if subject_id == BOT_SUBJECT else subject_id
+
+
+def kind_fits_subject(kind: str, subject_id: str, channel_id: str) -> bool:
+	"""Tipo de grupo so para o grupo deste canal, licao so para o bot, o resto so para pessoa."""
+	if subject_id == BOT_SUBJECT:
+		return kind == LESSON_KIND
+	if is_group_subject(subject_id):
+		return subject_id == group_subject(channel_id) and kind in GROUP_KINDS
+	return kind in PERSON_KINDS
+
+
+def is_kind(value: str) -> TypeGuard[FactKind]:
 	return value in FACT_KINDS
 
 
 def _is_source(value: str) -> TypeGuard[FactSource]:
 	return value in FACT_SOURCES
+
+
+def _is_extracted_source(value: str) -> TypeGuard[FactSource]:
+	return value in EXTRACTED_SOURCES
 
 
 @dataclass(frozen=True)
@@ -124,23 +163,30 @@ def validate_candidates(
 	seen: set[tuple[str, str, str]] = set()
 	for candidate in candidates:
 		subject_id = candidate.subject_id.strip()
-		if not subject_id or subject_id in bot_ids:
+		if not subject_id:
 			continue
-		if not _is_kind(candidate.kind) or not _is_source(candidate.source):
+		shared = subject_id == BOT_SUBJECT or is_group_subject(subject_id)
+		if not shared and subject_id in bot_ids:
+			continue
+		if not is_kind(candidate.kind) or not _is_extracted_source(candidate.source):
+			continue
+		if not kind_fits_subject(candidate.kind, subject_id, episode.channel_id):
 			continue
 		evidence = tuple(dict.fromkeys(mid for mid in candidate.evidence if mid))
 		if not evidence or any(mid not in human_msg_ids for mid in evidence):
 			continue
 		names = _known_names(episode, subject_id, known_members)
-		if candidate.source == "self":
-			if subject_id not in participants:
+		if not shared:
+			if candidate.source == "self":
+				if subject_id not in participants:
+					continue
+			elif subject_id not in participants and not _mentioned_in_text(human_corpus, subject_id, names):
 				continue
-		elif subject_id not in participants and not _mentioned_in_text(human_corpus, subject_id, names):
-			continue
 		statement = _clean_statement(candidate.statement)
 		if not statement or len(statement) > MAX_STATEMENT_CHARS:
 			continue
-		if not names or not any(name.casefold() in statement.casefold() for name in names):
+		# Fato de pessoa cita o nome dela; fato do grupo e licao nao tem nome a citar.
+		if not shared and (not names or not any(name.casefold() in statement.casefold() for name in names)):
 			continue
 		dedup_key = (subject_id, candidate.kind, statement.casefold())
 		if dedup_key in seen:
@@ -187,7 +233,7 @@ def apply_decision(
 	if decision.candidate_index < 0 or decision.candidate_index >= len(candidates):
 		return FactPlan()
 	candidate = candidates[decision.candidate_index]
-	if not _is_kind(candidate.kind) or not _is_source(candidate.source):
+	if not is_kind(candidate.kind) or not _is_source(candidate.source):
 		return FactPlan()
 	statement = _resolved_statement(decision, _clean_statement(candidate.statement))
 	if statement is None:

@@ -4,6 +4,8 @@
  * apps/brain/src/brain/adapters/api.py.
  */
 
+import type { GroupProfile } from "@/application/ports/group-profile.ts";
+import type { LegacyFact, LegacyFactImport, LegacyImportReport } from "@/application/ports/legacy-fact-import.ts";
 import type { EpisodeHit, EpisodeQuery, EpisodeSearch } from "@/application/ports/episode-search.ts";
 import type {
 	MemberFact,
@@ -40,7 +42,7 @@ interface ContextResponse {
 
 const DEFAULT_CONTEXT_TIMEOUT_MS = 1_500;
 
-export class BrainClient implements MessageFeed, EpisodeSearch, MemberKnowledge, TurnContext {
+export class BrainClient implements MessageFeed, EpisodeSearch, MemberKnowledge, TurnContext, GroupProfile, LegacyFactImport {
 	private readonly opts: BrainClientOptions;
 
 	constructor(opts: BrainClientOptions) {
@@ -112,6 +114,24 @@ export class BrainClient implements MessageFeed, EpisodeSearch, MemberKnowledge,
 			this.opts.contextTimeoutMs ?? DEFAULT_CONTEXT_TIMEOUT_MS,
 		)) as ContextResponse;
 		return data.context ?? "";
+	}
+
+	async profile(channelId: string): Promise<string | null> {
+		const data = (await this.request(
+			"GET",
+			`/v1/channels/${encodeURIComponent(channelId)}/profile`,
+			undefined,
+			this.opts.contextTimeoutMs ?? DEFAULT_CONTEXT_TIMEOUT_MS,
+		)) as { body?: string | null };
+		return data.body ?? null;
+	}
+
+	async importLegacy(facts: readonly LegacyFact[]): Promise<LegacyImportReport> {
+		if (facts.length === 0) return { imported: 0, skipped: 0 };
+		const data = (await this.request("POST", "/v1/facts/import", {
+			facts: facts.map((f) => ({ channel_id: f.channelId, subject_id: f.subjectId, kind: f.kind, statement: f.statement })),
+		})) as Partial<LegacyImportReport>;
+		return { imported: data.imported ?? 0, skipped: data.skipped ?? 0 };
 	}
 
 	private async request(method: "GET" | "POST", path: string, body?: unknown, timeoutMs?: number): Promise<unknown> {

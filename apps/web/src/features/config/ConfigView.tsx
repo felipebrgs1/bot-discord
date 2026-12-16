@@ -10,11 +10,6 @@ import { Input } from "@/components/ui/input";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Textarea } from "@/components/ui/textarea";
 
-interface Form {
-  discord: DiscordConfig;
-  model: string;
-}
-
 /** IDs editados como texto; so viram lista ao salvar (nao come a virgula no meio da digitacao). */
 interface Draft {
   guild_id: string;
@@ -22,16 +17,14 @@ interface Draft {
   admins: string;
   web_user_id: string;
   personality: string;
-  model: string;
 }
 
-const toDraft = ({ discord, model }: Form): Draft => ({
+const toDraft = (discord: DiscordConfig): Draft => ({
   guild_id: discord.guild_id,
   channels: formatIds(discord.channel_ids),
   admins: formatIds(discord.admin_ids),
   web_user_id: discord.web_user_id,
   personality: discord.personality,
-  model,
 });
 
 const sameDraft = (a: Draft, b: Draft) => (Object.keys(a) as (keyof Draft)[]).every((k) => a[k] === b[k]);
@@ -40,17 +33,14 @@ export default function ConfigView({ active, onSaved }: { active: boolean; onSav
   const api = useApi();
   const [saved, setSaved] = useState<Draft | null>(null);
   const [draft, setDraft] = useState<Draft | null>(null);
-  const [models, setModels] = useState<string[]>([]);
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
 
   const load = useCallback(async () => {
     try {
-      const [discord, catalog] = await Promise.all([api.discordConfig(), api.models()]);
-      const next = toDraft({ discord, model: catalog.model });
+      const next = toDraft(await api.discordConfig());
       setSaved(next);
       setDraft(next);
-      setModels(catalog.models);
       setError("");
     } catch (err) {
       setError(err instanceof Error ? err.message : "falha ao carregar");
@@ -68,19 +58,13 @@ export default function ConfigView({ active, onSaved }: { active: boolean; onSav
     if (!draft || !saved) return;
     setBusy(true);
     try {
-      const discordChanged = (["guild_id", "channels", "admins", "web_user_id", "personality"] as const).some((k) => draft[k] !== saved[k]);
-      let restart = false;
-      if (discordChanged) {
-        const res = await api.saveDiscordConfig({
-          guild_id: draft.guild_id.trim(),
-          channel_ids: parseIds(draft.channels),
-          admin_ids: parseIds(draft.admins),
-          web_user_id: draft.web_user_id.trim(),
-          personality: draft.personality,
-        });
-        restart = res.restart_required;
-      }
-      if (draft.model !== saved.model) restart = (await api.setModel(draft.model.trim())).restart_required || restart;
+      const { restart_required: restart } = await api.saveDiscordConfig({
+        guild_id: draft.guild_id.trim(),
+        channel_ids: parseIds(draft.channels),
+        admin_ids: parseIds(draft.admins),
+        web_user_id: draft.web_user_id.trim(),
+        personality: draft.personality,
+      });
       toast.success(restart ? "salvo · servidor e canais valem após reiniciar o bot" : "salvo");
       await load();
       onSaved();
@@ -93,7 +77,7 @@ export default function ConfigView({ active, onSaved }: { active: boolean; onSav
 
   return (
     <div className="flex h-full flex-col">
-      <ViewHeader title="Config" meta={dirty ? <span className="text-warning">alterações não salvas</span> : "discord, personalidade e consolidação"}>
+      <ViewHeader title="Config" meta={dirty ? <span className="text-warning">alterações não salvas</span> : "discord e personalidade"}>
         <Button size="sm" variant="ghost" disabled={!dirty || busy} onClick={() => setDraft(saved)}>
           <RotateCcwIcon /> descartar
         </Button>
@@ -133,14 +117,6 @@ export default function ConfigView({ active, onSaved }: { active: boolean; onSav
             </Section>
 
             <Section title="agente" hint="O modelo da conversa vem do AGENT_MODEL no .env. Personalidade derruba as sessões abertas.">
-              <Field id="model" label="modelo da consolidação" hint="extração de memória; vale ao reiniciar">
-                <Input id="model" list="model-catalog" value={draft.model} onChange={(e) => set({ model: e.target.value })} placeholder="provider/modelo" className="font-mono" />
-                <datalist id="model-catalog">
-                  {models.map((m) => (
-                    <option key={m} value={m} />
-                  ))}
-                </datalist>
-              </Field>
               <Field id="personality" label="personalidade" hint="complemento ao personality.md">
                 <Textarea id="personality" rows={10} value={draft.personality} onChange={(e) => set({ personality: e.target.value })} className="font-mono text-xs leading-relaxed" />
               </Field>

@@ -4,16 +4,6 @@ export interface DiscordConfig {
 	admin_ids: string[];
 }
 
-/** Formato da API do modelo de consolidacao: chat/completions (openai) ou /messages (anthropic). */
-export type ChatProtocol = "openai" | "anthropic";
-
-export interface ChatConfig {
-	base_url: string;
-	protocol: ChatProtocol;
-	model: string;
-	reply_max_tokens: number;
-}
-
 export interface BotConfig {
 	reply_cooldown_ms: number;
 	context_max_bytes: number;
@@ -22,8 +12,6 @@ export interface BotConfig {
 }
 
 export interface MemoryConfig {
-	interval_ms: number;
-	batch_size: number;
 	context_max_tokens: number;
 	shared_channel_ids: string[];
 }
@@ -59,7 +47,6 @@ export interface ElectionConfig {
 
 export interface BotSettings {
 	discord: DiscordConfig;
-	chat: ChatConfig;
 	bot: BotConfig;
 	memory: MemoryConfig;
 	judge: JudgeConfig;
@@ -75,12 +62,6 @@ export interface SettingEntry {
 
 const DEFAULTS: BotSettings = {
 	discord: { guild_id: "", channel_ids: [], admin_ids: [] },
-	chat: {
-		base_url: "https://openrouter.ai/api/v1",
-		protocol: "openai",
-		model: "",
-		reply_max_tokens: 1024,
-	},
 	bot: {
 		reply_cooldown_ms: 4000,
 		context_max_bytes: 64000,
@@ -88,8 +69,6 @@ const DEFAULTS: BotSettings = {
 		personality: "Você é um amigo do servidor: direto, bem-humorado, fala PT-BR.",
 	},
 	memory: {
-		interval_ms: 90_000,
-		batch_size: 50,
 		context_max_tokens: 3000,
 		shared_channel_ids: [],
 	},
@@ -116,7 +95,7 @@ function setPath(settings: BotSettings, key: string, value: unknown): void {
 
 /**
  * Padroes + entradas gravadas. Chave de secao ("discord") sobrepoe os campos
- * dados; chave pontuada ("chat.model") troca um campo e sempre vence a secao.
+ * dados; chave pontuada ("discord.channel_ids") troca um campo e sempre vence a secao.
  */
 export function settingsFrom(entries: readonly SettingEntry[]): BotSettings {
 	const merged = defaultSettings();

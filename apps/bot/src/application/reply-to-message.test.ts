@@ -32,7 +32,7 @@ function setup(
 		clock,
 		logger,
 		settings: () => ({ cooldownMs: 0, adminIds: [], ...settings }),
-		systemPromptFor: (channelId) => `persona ${channelId}`,
+		systemPromptFor: async (channelId) => `persona ${channelId}`,
 		turn,
 		appendix,
 		prejudge,

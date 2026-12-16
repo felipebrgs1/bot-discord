@@ -202,3 +202,63 @@ async def test_profile_writer_gera_cartao_via_lcel_marcando_other():
 	assert card == "Largou Elden Ring no segundo chefe. Segundo outro membro, adora café."
 	assert "segundo outro membro" in seen_prompts[0]
 	assert "Bruno largou Elden Ring." in seen_prompts[0]
+
+
+async def test_extrator_aceita_fato_do_grupo_e_licao_e_o_prompt_ensina_a_separar():
+	seen: list[str] = []
+
+	def handler(request: httpx.Request) -> httpx.Response:
+		seen.append(json.dumps(json.loads(request.content)["messages"], ensure_ascii=False))
+		return chat_response(
+			json.dumps(
+				{
+					"facts": [
+						{
+							"subject_id": "group:c1",
+							"kind": "piada_interna",
+							"statement": "Sextou é sagrado no grupo.",
+							"source": "other",
+							"evidence": ["c1-m1"],
+						},
+						{
+							"subject_id": "bot",
+							"kind": "licao",
+							"statement": "Não chamar o Caio de Kaio.",
+							"source": "other",
+							"evidence": ["c1-m1"],
+						},
+					]
+				}
+			)
+		)
+
+	async with httpx.AsyncClient(transport=httpx.MockTransport(handler)) as http:
+		extractor = OpenRouterFactExtractor(
+			base_url="https://openrouter.test/api/v1", model="m", api_key="k", http_async_client=http
+		)
+		episode = Episode(channel_id="c1", messages=(msg(1, 0, "sextou é sagrado", "bruno"),))
+		candidates = await extractor.extract(episode, [])
+
+	assert [(c.subject_id, c.kind) for c in candidates] == [("group:c1", "piada_interna"), ("bot", "licao")]
+	assert "group:c1" in seen[0]
+	assert "licao" in seen[0]
+
+
+async def test_escritor_do_cartao_do_grupo_nao_resume_licoes_e_respeita_o_teto():
+	seen: list[str] = []
+
+	def handler(request: httpx.Request) -> httpx.Response:
+		seen.append(json.dumps(json.loads(request.content)["messages"], ensure_ascii=False))
+		return chat_response("O grupo sagra a sexta.")
+
+	async with httpx.AsyncClient(transport=httpx.MockTransport(handler)) as http:
+		writer = OpenRouterProfileWriter(
+			base_url="https://openrouter.test/api/v1", model="m", api_key="k", http_async_client=http
+		)
+		facts = [Fact("g1", "c1", "group:c1", "piada_interna", "Sextou é sagrado.", "other", (), "c1:1", later(0))]
+		card = await writer.write_group(facts=facts, max_chars=900)
+
+	assert card == "O grupo sagra a sexta."
+	assert "Sextou é sagrado." in seen[0]
+	assert "900" in seen[0]
+	assert "piada_interna" in seen[0]

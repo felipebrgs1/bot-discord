@@ -24,6 +24,8 @@ from brain.adapters.postgres import (
 	migrate,
 )
 from brain.application.about_member import AboutMember
+from brain.application.group_profile import GroupProfileLookup
+from brain.application.import_facts import ImportLegacyFacts
 from brain.application.ingest import Ingest
 from brain.application.learn import LearnFromEpisode, LearnWorker
 from brain.application.ports import FactExtractor, FactReconciler, ProfileWriter
@@ -124,6 +126,8 @@ async def compose(
 		search=Search(index, clock),
 		about=about,
 		turn_context=turn_context,
+		group_profile=GroupProfileLookup(profiles),
+		import_facts=ImportLegacyFacts(facts=facts, profiles=profiles, clock=clock),
 		api_key=settings.api_key,
 	)
 	return Composed(app=app, ingest=ingest, worker=worker, refresh_profiles=refresher, engine=engine)

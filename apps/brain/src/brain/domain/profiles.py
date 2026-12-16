@@ -13,6 +13,10 @@ from brain.domain.facts import Fact
 
 DEFAULT_PROFILE_MAX_CHARS = 600
 DEFAULT_REFRESH_INTERVAL = timedelta(minutes=30)
+DEFAULT_GROUP_PROFILE_MAX_CHARS = 1500
+# Parte do cartao do grupo reservada as licoes; o resto fica para o que e do grupo.
+LESSONS_MAX_CHARS = 700
+LESSONS_TITLE = "Correções feitas ao bot (siga sempre):"
 
 # Bordoes e relacoes entram por ultimo se sobrar espaco.
 _SECONDARY_KINDS = frozenset({"relacao", "bordao"})
@@ -66,3 +70,31 @@ def fallback_profile_text(facts: Sequence[Fact], *, max_chars: int = DEFAULT_PRO
 		lines.append(line)
 		used += added
 	return "\n".join(lines)
+
+
+def lessons_section(lessons: Sequence[Fact], *, max_chars: int = LESSONS_MAX_CHARS) -> str:
+	"""Licoes ativas, literais e mais recentes primeiro, em linha inteira ate o teto; vazio sem licao."""
+	lines: list[str] = []
+	used = len(LESSONS_TITLE)
+	for fact in order_facts_for_profile(lessons):
+		line = f"- {fact.statement}"
+		if used + 1 + len(line) > max_chars:
+			break
+		lines.append(line)
+		used += 1 + len(line)
+	return "\n".join([LESSONS_TITLE, *lines]) if lines else ""
+
+
+def compose_group_card(
+	lessons: Sequence[Fact],
+	body: str,
+	*,
+	max_chars: int = DEFAULT_GROUP_PROFILE_MAX_CHARS,
+) -> str:
+	"""Cartao do grupo: licoes primeiro (nunca resumidas), depois o resumo do que e do grupo, ate o teto."""
+	section = lessons_section(lessons, max_chars=min(LESSONS_MAX_CHARS, max_chars))
+	rest = body.strip()
+	if not section:
+		return rest[:max_chars]
+	room = max_chars - len(section) - 2
+	return f"{section}\n\n{rest[:room]}".rstrip() if rest and room > 0 else section

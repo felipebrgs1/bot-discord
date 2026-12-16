@@ -1,6 +1,6 @@
 /**
  * Composition root: instancia adapters, injeta nos casos de uso e liga as
- * entradas (Discord, consolidacao, painel). Unico lugar que le o ambiente.
+ * entradas (Discord, painel, laços de tick). Unico lugar que le o ambiente.
  */
 
 import { readFileSync } from "node:fs";
@@ -10,13 +10,10 @@ import type { Client } from "discord.js";
 import { DiscordGateway } from "@/adapters/in/discord/gateway.ts";
 import { createPanelHandler, startPanel } from "@/adapters/in/http-panel/server.ts";
 import { botTools } from "@/adapters/in/pi-tools/bot-tools.ts";
-import { startConsolidationLoop } from "@/adapters/in/scheduler/consolidation-loop.ts";
 import { startTickLoop } from "@/adapters/in/scheduler/tick-loop.ts";
 import { BrainClient } from "@/adapters/out/brain/brain-client.ts";
 import { systemClock } from "@/adapters/out/clock/system-clock.ts";
 import { FsOutbox } from "@/adapters/out/fs/outbox.ts";
-import { AnthropicJsonExtractor } from "@/adapters/out/llm/anthropic-json-extractor.ts";
-import { ChatJsonExtractor } from "@/adapters/out/llm/chat-json-extractor.ts";
 import { LogBuffer } from "@/adapters/out/log/log-buffer.ts";
 import { OpenRouterImageGenerator } from "@/adapters/out/openrouter/openrouter-image-generator.ts";
 import { PiChatAgent } from "@/adapters/out/pi-agent/pi-chat-agent.ts";
@@ -60,7 +57,6 @@ import type { WebSearch } from "@/application/ports/web-search.ts";
 import { ReadTextFiles } from "@/application/read-text-files.ts";
 import { Recall } from "@/application/recall.ts";
 import { ReplyToMessage } from "@/application/reply-to-message.ts";
-import { ReviewMemory } from "@/application/review-memory.ts";
 import { SearchGames } from "@/application/search-games.ts";
 import { Swarm } from "@/application/swarm.ts";
 import { parseModelRef } from "@/domain/model-ref.ts";
@@ -149,7 +145,7 @@ export function compose(opts: ComposeOptions) {
 	const brain = env("BRAIN_URL") ? new BrainClient({ baseUrl: env("BRAIN_URL"), apiKey: env("BRAIN_API_KEY"), http }) : undefined;
 
 	// Casos de uso
-	const persona = new Persona(souls, memories, messages, brain, log);
+	const persona = new Persona(souls, memories, messages, brain, brain, log);
 	const memory = new AgentMemory(memories);
 	const games = new SearchGames(new SkidrowCatalog(fetcher));
 	// Imagem (conversa e /gerar): OpenRouter.
@@ -248,7 +244,7 @@ export function compose(opts: ComposeOptions) {
 			const s = config.all();
 			return { channelIds: s.discord.channel_ids, nudge: s.nudge };
 		},
-		instructionsFor: (channelId) => [personality(), persona.systemPromptFor(channelId)].filter(Boolean).join("\n\n"),
+		instructionsFor: async (channelId) => [personality(), await persona.systemPromptFor(channelId)].filter(Boolean).join("\n\n"),
 		send: (channelId, chunks) => gateway.say(channelId, chunks),
 	});
 	// Apuracao de presidente (/apuracao): TSE publico, sem chave.
@@ -272,29 +268,6 @@ export function compose(opts: ComposeOptions) {
 		? new FeedMemory({ messages, feed: brain, logger: log, channels: () => config.all().discord.channel_ids })
 		: undefined;
 
-	const chatKey = env("CHAT_API_KEY") || env("OPENCODE_API_KEY");
-	/** Revisao de memoria com o modelo do config de agora; undefined sem chave ou sem chat.model. */
-	const review = (): ReviewMemory | undefined => {
-		const { chat } = config.all();
-		if (!chatKey || !chat.model) return undefined;
-		const opts = { baseUrl: chat.base_url, apiKey: chatKey, model: chat.model, http, metrics };
-		const extractor = chat.protocol === "anthropic" ? new AnthropicJsonExtractor(opts) : new ChatJsonExtractor(opts);
-		return new ReviewMemory({ messages, store: memories, memory, logger: log, extractor });
-	};
-	const startConsolidation = (): (() => void) | undefined => {
-		const reviewer = review();
-		if (!reviewer) {
-			log.warn("sem CHAT_API_KEY/OPENCODE_API_KEY ou chat.model: consolidação desligada");
-			return undefined;
-		}
-		const boot = config.all();
-		return startConsolidationLoop(reviewer, {
-			channels: () => config.all().discord.channel_ids,
-			batchSize: boot.memory.batch_size,
-			intervalMs: boot.memory.interval_ms,
-		});
-	};
-
 	return {
 		log,
 		db,
@@ -305,16 +278,14 @@ export function compose(opts: ComposeOptions) {
 		prompting,
 		nudge,
 		election,
-		review,
 		memoryFeed,
 		personality,
 		panelHandler: () => createPanelHandler(panelDeps),
 
-		/** Liga Discord, consolidacao, cutucao, apuracao e painel; devolve o desligamento. */
+		/** Liga Discord, cutucao, apuracao, envio de historico e painel; devolve o desligamento. */
 		async start(): Promise<() => Promise<void>> {
 			const token = env("DISCORD_TOKEN");
 			if (!token) throw new Error("DISCORD_TOKEN não definido no ambiente");
-			const stopConsolidation = startConsolidation();
 			// Painel antes do login: porta ocupada falha sem gastar identify da cota do Discord.
 			const port = env("DASHBOARD_PORT") ? Number(env("DASHBOARD_PORT")) : 8080;
 			let server: Server | undefined;
@@ -330,7 +301,6 @@ export function compose(opts: ComposeOptions) {
 			return async () => {
 				if (stopping) return;
 				stopping = true;
-				stopConsolidation?.();
 				stopNudge();
 				stopElection();
 				stopMemoryFeed?.();

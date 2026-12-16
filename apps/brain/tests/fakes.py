@@ -314,6 +314,12 @@ class FakeProfileWriter:
 			raise RuntimeError("escritor fora do ar")
 		return " ".join(f.statement for f in facts)[:max_chars]
 
+	async def write_group(self, *, facts: Sequence[Fact], max_chars: int = 1500) -> str:
+		self.calls.append(("grupo", list(facts)))
+		if self.failing:
+			raise RuntimeError("escritor fora do ar")
+		return " ".join(f.statement for f in facts)[:max_chars]
+
 
 class FakeClock:
 	def __init__(self, now: datetime) -> None:

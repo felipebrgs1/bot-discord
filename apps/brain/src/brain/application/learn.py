@@ -22,6 +22,7 @@ from brain.domain.facts import (
 	ReconcileDecision,
 	ValidFactCandidate,
 	apply_decision,
+	profile_owner,
 	validate_candidates,
 )
 
@@ -113,8 +114,8 @@ class LearnFromEpisode:
 		if to_save:
 			await self._facts.save(to_save)
 		if self._profiles is not None and to_save:
-			for subject_id in dict.fromkeys(f.subject_id for f in to_save):
-				await self._profiles.bump_facts_version(episode.channel_id, subject_id)
+			for owner in dict.fromkeys(profile_owner(episode.channel_id, f.subject_id) for f in to_save):
+				await self._profiles.bump_facts_version(episode.channel_id, owner)
 		return len(to_save)
 
 	async def run(self, episode: Episode) -> int:

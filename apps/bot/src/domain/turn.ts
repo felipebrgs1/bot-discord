@@ -3,7 +3,7 @@ export interface TurnReport {
 	operation: string;
 	model: string;
 	provider: string;
-	/** De onde veio: "discord" | "web" | "scheduler" (revisao de memoria em segundo plano). */
+	/** De onde veio: "discord" | "web" | "scheduler" (linhas antigas da revisao de memoria, que saiu do bot). */
 	source: string;
 	status: "success" | "error";
 	latencyMs: number;

@@ -6,14 +6,14 @@ export function configStoreContract(make: () => ConfigStore): void {
 	it("vazio serve os padroes", () => {
 		const config = make();
 		expect(config.all()).toEqual(defaultSettings());
-		expect(config.get("chat.model")).toBe("");
+		expect(config.get("judge.threshold")).toBe(0.3);
 	});
 
 	it("set de chave pontuada aparece na hora", () => {
 		const config = make();
-		config.set("chat.model", "gpt-oss-120b");
-		expect(config.get("chat.model")).toBe("gpt-oss-120b");
-		expect(config.all().chat.model).toBe("gpt-oss-120b");
+		config.set("judge.threshold", 0.7);
+		expect(config.get("judge.threshold")).toBe(0.7);
+		expect(config.all().judge.threshold).toBe(0.7);
 	});
 
 	it("set de secao preserva padroes dos campos nao dados", () => {
@@ -32,8 +32,8 @@ export function configStoreContract(make: () => ConfigStore): void {
 
 	it("regravar a mesma chave substitui", () => {
 		const config = make();
-		config.set("chat.model", "a");
-		config.set("chat.model", "b");
-		expect(config.get("chat.model")).toBe("b");
+		config.set("judge.threshold", 0.5);
+		config.set("judge.threshold", 0.6);
+		expect(config.get("judge.threshold")).toBe(0.6);
 	});
 }

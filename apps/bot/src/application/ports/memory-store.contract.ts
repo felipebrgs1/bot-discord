@@ -55,12 +55,4 @@ export function memoryStoreContract(make: () => MemoryStore & MemoryAdmin): void
 			["memory", "tool: add"],
 		]);
 	});
-
-	it("cursor comeca em 0 e e por canal", () => {
-		const store = make();
-		expect(store.cursor("c1")).toBe(0);
-		store.setCursor("c1", 7);
-		expect(store.cursor("c1")).toBe(7);
-		expect(store.cursor("c2")).toBe(0);
-	});
 }

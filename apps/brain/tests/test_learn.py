@@ -9,6 +9,7 @@ from .fakes import (
 	FakeLearningQueue,
 	FakeMemberDirectory,
 	FakeMessageLog,
+	FakeProfileStore,
 )
 from .helpers import msg
 
@@ -127,3 +128,44 @@ async def test_depois_de_n_tentativas_o_episodio_e_marcado_como_falho_e_a_fila_a
 	assert queue.jobs[ep2.key].status == "done"
 	assert [f.statement for f in await facts.list_by_member("c1", "id-ana")] == ["Ana adora Hollow Knight."]
 	assert await worker.step() is False  # fila vazia
+
+
+async def test_o_que_e_do_grupo_vira_fato_do_grupo_e_nao_de_quem_falou():
+	facts, _, extractor, _, learn = setup()
+	episode = ep(msg(1, 0, "sextou é sagrado, ninguém marca nada na sexta", "bruno"))
+	extractor.results[episode.key] = [
+		FactCandidate("group:c1", "combinado", "Sextou é sagrado: ninguém marca nada na sexta.", "other", ("c1-m1",))
+	]
+	assert await learn.run(episode) == 1
+	assert [f.kind for f in await facts.list_by_member("c1", "group:c1")] == ["combinado"]
+	assert await facts.list_by_member("c1", "id-bruno") == []
+
+
+async def test_correcao_feita_ao_bot_vira_licao_do_bot():
+	facts, _, extractor, _, learn = setup()
+	episode = ep(msg(1, 0, "não é Kaio, é Caio, para de errar", "bruno"))
+	extractor.results[episode.key] = [FactCandidate("bot", "licao", "Não chamar o Caio de Kaio.", "other", ("c1-m1",))]
+	assert await learn.run(episode) == 1
+	assert [(f.kind, f.statement) for f in await facts.list_by_member("c1", "bot")] == [
+		("licao", "Não chamar o Caio de Kaio.")
+	]
+
+
+async def test_licao_e_fato_do_grupo_marcam_o_cartao_do_grupo_para_regenerar():
+	facts, members, extractor, reconciler, _ = setup()
+	profiles = FakeProfileStore()
+	learn = LearnFromEpisode(
+		facts=facts,
+		members=members,
+		extractor=extractor,
+		reconciler=reconciler,
+		profiles=profiles,
+	)
+	episode = ep(msg(1, 0, "não é Kaio, é Caio", "bruno"), msg(2, 1, "sextou é sagrado", "bruno"))
+	extractor.results[episode.key] = [
+		FactCandidate("bot", "licao", "Não chamar o Caio de Kaio.", "other", ("c1-m1",)),
+		FactCandidate("group:c1", "piada_interna", "Sextou é sagrado.", "other", ("c1-m2",)),
+	]
+	assert await learn.run(episode) == 2
+	stale = await profiles.members_needing_refresh()
+	assert [(s.member_id, s.facts_version) for s in stale] == [("group:c1", 1)]

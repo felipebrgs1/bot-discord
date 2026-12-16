@@ -2,13 +2,15 @@
 
 import secrets
 from datetime import datetime
-from typing import Annotated
+from typing import Annotated, Literal
 
 from fastapi import Depends, FastAPI, HTTPException, status
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from pydantic import AwareDatetime, BaseModel, Field
 
 from brain.application.about_member import DEFAULT_FACT_LIMIT, AboutMember
+from brain.application.group_profile import GroupProfileLookup
+from brain.application.import_facts import MAX_LEGACY_CHARS, ImportLegacyFacts, LegacyFact
 from brain.application.ingest import Ingest
 from brain.application.search import DEFAULT_LIMIT, Search
 from brain.application.turn_context import TurnContext, TurnContextRequest
@@ -114,12 +116,36 @@ class ContextOut(BaseModel):
 	sections: list[SectionOut]
 
 
+class GroupProfileOut(BaseModel):
+	body: str | None
+
+
+class LegacyFactIn(BaseModel):
+	channel_id: str = Field(min_length=1)
+	subject_id: str = Field(min_length=1)
+	kind: Literal[
+		"gosto", "opiniao", "fato", "habito", "relacao", "bordao", "piada_interna", "combinado", "evento", "licao"
+	]
+	statement: str = Field(min_length=1, max_length=MAX_LEGACY_CHARS)
+
+
+class ImportFactsIn(BaseModel):
+	facts: list[LegacyFactIn] = Field(max_length=MAX_BATCH)
+
+
+class ImportFactsOut(BaseModel):
+	imported: int
+	skipped: int
+
+
 def create_app(
 	*,
 	ingest: Ingest,
 	search: Search,
 	about: AboutMember,
 	turn_context: TurnContext,
+	group_profile: GroupProfileLookup,
+	import_facts: ImportLegacyFacts,
 	api_key: str,
 ) -> FastAPI:
 	app = FastAPI(title="elmatadore brain")
@@ -205,5 +231,14 @@ def create_app(
 			context=result.context,
 			sections=[SectionOut(kind=s.kind, chars=s.chars) for s in result.sections],
 		)
+
+	@app.get("/v1/channels/{channel_id}/profile", dependencies=protected)
+	async def channel_profile(channel_id: str) -> GroupProfileOut:  # pyright: ignore[reportUnusedFunction]
+		return GroupProfileOut(body=await group_profile.get(channel_id))
+
+	@app.post("/v1/facts/import", dependencies=protected)
+	async def import_legacy_facts(body: ImportFactsIn) -> ImportFactsOut:  # pyright: ignore[reportUnusedFunction]
+		report = await import_facts.run([LegacyFact(**f.model_dump()) for f in body.facts])
+		return ImportFactsOut(imported=report.imported, skipped=report.skipped)
 
 	return app

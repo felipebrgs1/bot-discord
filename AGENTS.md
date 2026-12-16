@@ -41,10 +41,11 @@ Problema: mensagem solta com busca por palavra nao acha "aquela vez que o Bruno 
 
 ```
 src/brain/
-  domain/        episodes.py (Message, Episode, segment()), facts.py (Fact, validate_candidates, apply_decision),
-                 profiles.py (Profile, should_refresh, fallback_profile_text), context.py (assemble, extract_mentioned_ids)
+  domain/        episodes.py (Message, Episode, segment()), facts.py (Fact, validate_candidates, apply_decision; dono pessoa, `group:<canal>` ou `bot`),
+                 profiles.py (Profile, should_refresh, compose_group_card), context.py (assemble, extract_mentioned_ids)
   application/   ports.py, ingest.py, search.py, learn.py (LearnFromEpisode, LearnWorker), about_member.py,
-                 refresh_profiles.py (RefreshProfiles), turn_context.py (TurnContext)
+                 refresh_profiles.py (RefreshProfiles: cartoes de pessoa e do grupo), turn_context.py (TurnContext),
+                 group_profile.py (cartao do grupo), import_facts.py (fatos legados dos blocos do bot)
   adapters/      api.py (FastAPI), postgres.py (SQL + PGVectorStore), embeddings.py, llm.py,
                  retrievers.py (FactRetriever, EpisodeRetriever), pipeline/learn_graph.py (LangGraph)
   settings.py    unico lugar que le o ambiente (BRAIN_*)
@@ -58,6 +59,7 @@ tests/           fakes.py, contracts.py (mesma suite no fake e no Postgres), int
 - `uv run pytest` nao usa rede nem Docker. Adapter do Postgres roda as suites de contrato com `-m integration` (container `pgvector/pgvector` via testcontainers). Mexeu em `adapters/postgres.py` ou `main.py`: rodar a integracao.
 - Embedding em teste: `DeterministicFakeEmbedding` do LangChain ou `httpx.MockTransport`. Nunca o provedor real.
 - Contrato HTTP entre bot e servico: `apps/brain/src/brain/adapters/api.py` e `apps/bot/src/adapters/out/brain/brain-client.ts`. Mudou um, muda o outro e o servidor falso do teste do cliente.
+- A memoria derivada da conversa mora so aqui (fatos de pessoa, do grupo `group:<canal>` e licoes do dono `bot`, mais os cartoes). O bot nao tem revisao em segundo plano: os blocos do SQLite (`memory_blocks`) sao so memoria explicita, escrita pela tool `memory` e pelo painel. `Persona.systemPromptFor` junta soul + guias + bloco do grupo + cartao do grupo (`GET /v1/channels/{id}/profile`, porta `GroupProfile`). Migracao dos blocos antigos: `cd apps/bot && bun scripts/export-blocks.ts` (fatos `source: legacy`, idempotente).
 - Esquema do banco: migracoes append-only em `adapters/postgres.py`. A tabela `episodes` e do PGVectorStore; trocar o modelo de embedding por um de outra dimensao exige recria-la.
 
 ## Estilo
@@ -98,7 +100,7 @@ Onde testar cada camada:
 
 **Teste de contrato:** porta de saida com estado (stores, outbox, fetcher) tem uma suite em `src/application/ports/<porta>.contract.ts` que recebe uma fabrica. A mesma suite roda contra o fake e contra o adapter real. Assim o fake nao mente.
 
-**Adapter de rede:** nunca rede real. O adapter recebe `fetch` injetado (`HttpPageFetcher`, `ChatJsonExtractor`, `TavilySearch`, `FirecrawlSearch`, `OpenRouterImageGenerator`, `TypeSafeJudge`, `TseElectionResults`, `BrainClient`) ou a porta `PageFetcher` (`SkidrowCatalog`), e o teste usa `FakePageFetcher` com rotas por regex. Processo externo (yt-dlp) e testado com binario falso em pasta temporaria.
+**Adapter de rede:** nunca rede real. O adapter recebe `fetch` injetado (`HttpPageFetcher`, `TavilySearch`, `FirecrawlSearch`, `OpenRouterImageGenerator`, `TypeSafeJudge`, `TseElectionResults`, `BrainClient`) ou a porta `PageFetcher` (`SkidrowCatalog`), e o teste usa `FakePageFetcher` com rotas por regex. Processo externo (yt-dlp) e testado com binario falso em pasta temporaria.
 
 **Sessao do pi:** o que vai ao modelo e testado com a sessao real do SDK e o provedor falso dele (`fauxProvider`, ver `adapters/out/pi-agent/turn-history.test.ts`). Stub de `AgentSession` nao prova nada sobre o historico: a sessao monta o contexto a partir do `SessionManager`, e reescrever `agent.state.messages` nao tem efeito. Para mudar o que e reenviado, usar o evento `context` (extensao inline).
 
@@ -120,22 +122,22 @@ Problema que resolve: com Discord, painel, tools do agente e agendador chamando 
 ```
 src/
   domain/          regras puras: settings, roles, trigger, cooldown, reply-split,
-                   memory (blocos com teto, edicao, revisao, turno), soul, game, media-policy,
+                   memory (blocos com teto, edicao, turno), soul, game, media-policy,
                    html-text, http-url, image, media-quality (teto de anexo, video, nome seguro), message, turn, swarm,
                    idle-nudge (cutucao de canal parado), verdict (escolha, sim ou nao),
                    text-file (anexo de texto), election (apuracao de presidente)
   application/
     ports/         interfaces das portas de saida + suites de contrato
     *.ts           casos de uso: ReplyToMessage, TextCommands, Persona, MessageLog,
-                   AgentMemory, ReviewMemory, Recall, AboutMember, FeedMemory, WebResearch, SearchGames, DownloadMedia,
+                   AgentMemory, Recall, AboutMember, FeedMemory, ExportBlocks, WebResearch, SearchGames, DownloadMedia,
                    FitAttachment, DownloadImages, ReadTextFiles, GenerateImage, ImagePromptWriter, OutboxDelivery, WebChat, Swarm, Panel,
                    IdleNudge, NudgeControl, Decide, ElectionWatch, ElectionControl
   adapters/
     in/            discord (gateway, anexos, /lista, /baixar, /gerar, /cutucar, /apuracao, ReplyTarget), http-panel,
-                   pi-tools (tools do agente), scheduler (revisao de memoria, laco de tick)
+                   pi-tools (tools do agente), scheduler (laco de tick)
     out/           sqlite, pi-agent, web (fetcher e file-downloader, guarda SSRF, busca Tavily/Firecrawl, Skidrow),
                    ffmpeg (compressor de video),
-                   llm (extrator), brain (servico de memoria), codex (GPT Image pela assinatura),
+                   brain (servico de memoria), codex (GPT Image pela assinatura),
                    openrouter (imagem do /gerar), typesafe (decisao do choose/yes_or_no), tse (resultado da eleicao), ytdlp,
                    fs (outbox), log, clock
   main/            compose.ts (composition root) e run.ts (le .env e sobe)
@@ -167,7 +169,7 @@ main -> adapters -> application -> domain
 - Turno do agente em duas partes (`ChatRequest`): `text` fica na conversa (quem fala e o que disse); `context` vale so naquele turno (memoria de quem fala, conversa recente) e o adapter nao o reenvia nos seguintes.
 - O pi e um adapter como outro qualquer: `adapters/out/pi-agent` implementa `ChatAgent`, `ChatSessions` e `SubAgents` (sessoes efemeras do `/swarm`); `adapters/in/pi-tools` expoe casos de uso como tools do agente (`defineTool`).
 
-Portas de saida: `ChatAgent`, `ChatSessions`, `Clock`, `ConfigStore`, `ElectionResults`, `EpisodeSearch`, `FileDownloader`, `GameCatalog`, `HistorySearch`, `HostGuard`, `ImageGenerator`, `Judge`, `LearningExtractor`, `LogFeed`, `Logger`, `MediaCompressor`, `MediaDownloader`, `MemberKnowledge`, `MemoryAdmin`, `MemoryStore`, `MessageFeed`, `MessageStore`, `MetricsQuery`, `MetricsSink`, `Outbox`, `PageFetcher`, `SoulStore`, `SubAgents`, `TurnContext`, `WebSearch`.
+Portas de saida: `ChatAgent`, `ChatSessions`, `Clock`, `ConfigStore`, `ElectionResults`, `EpisodeSearch`, `FileDownloader`, `GameCatalog`, `GroupProfile`, `HistorySearch`, `HostGuard`, `ImageGenerator`, `Judge`, `LegacyFactImport`, `LogFeed`, `Logger`, `MediaCompressor`, `MediaDownloader`, `MemberKnowledge`, `MemoryAdmin`, `MemoryStore`, `MessageFeed`, `MessageStore`, `MetricsQuery`, `MetricsSink`, `Outbox`, `PageFetcher`, `SoulStore`, `SubAgents`, `TurnContext`, `WebSearch`.
 
 ### Nova porta ou adapter (roteiro)
 

@@ -207,6 +207,10 @@ class ProfileStore(Protocol):
 
 
 class ProfileWriter(Protocol):
-	"""Resume os fatos ativos de um membro num cartao curto."""
+	"""Resume os fatos ativos num cartao curto: de um membro ou do grupo."""
 
 	async def write(self, *, member_name: str, facts: Sequence[Fact], max_chars: int = 600) -> str: ...
+
+	async def write_group(self, *, facts: Sequence[Fact], max_chars: int = 1500) -> str:
+		"""Cartao do grupo a partir dos fatos do grupo (as licoes do bot nao passam por aqui)."""
+		...

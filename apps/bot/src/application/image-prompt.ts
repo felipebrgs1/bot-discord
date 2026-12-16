@@ -9,7 +9,7 @@ export interface ImagePromptDeps {
 	agents: SubAgents;
 	logger: Logger;
 	/** Soul + memoria do grupo (Persona). */
-	systemPromptFor: (channelId: string) => string;
+	systemPromptFor: (channelId: string) => Promise<string>;
 	/** Quem pediu, o que o bot sabe dela e conversa recente (Persona). */
 	turnText: (turn: Turn) => Promise<string> | string;
 }
@@ -26,7 +26,7 @@ export class ImagePromptWriter {
 		const { agents, logger, systemPromptFor, turnText } = this.deps;
 		try {
 			const prompt = await agents.run({
-				instructions: [IMAGE_PROMPT_INSTRUCTIONS, systemPromptFor(turn.channelId)].filter(Boolean).join("\n\n"),
+				instructions: [IMAGE_PROMPT_INSTRUCTIONS, await systemPromptFor(turn.channelId)].filter(Boolean).join("\n\n"),
 				text: await turnText(turn),
 				tools: false,
 				conversationId: turn.channelId,

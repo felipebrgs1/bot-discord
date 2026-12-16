@@ -14,7 +14,7 @@ interface Call {
 function fakeBrain(key = "segredo") {
 	const stored = new Map<string, { channel_id: string; seq: number }>();
 	const calls: Call[] = [];
-	const state = { hits: [] as unknown[], facts: [] as unknown[], context: "" };
+	const state = { hits: [] as unknown[], facts: [] as unknown[], context: "", profile: null as string | null, imported: [] as unknown[] };
 	const json = (status: number, body: unknown) => new Response(JSON.stringify(body), { status });
 	const http = (async (url: string | URL | Request, init?: RequestInit) => {
 		const path = new URL(String(url)).pathname;
@@ -40,6 +40,12 @@ function fakeBrain(key = "segredo") {
 		}
 		if (path === "/v1/context" && method === "POST") {
 			return json(200, { context: state.context, sections: [] });
+		}
+		if (/^\/v1\/channels\/[^/]+\/profile$/.test(path) && method === "GET") return json(200, { body: state.profile });
+		if (path === "/v1/facts/import" && method === "POST") {
+			const { facts } = body as { facts: unknown[] };
+			state.imported.push(...facts);
+			return json(200, { imported: facts.length, skipped: 0 });
 		}
 		return json(404, { detail: "Not Found" });
 	}) as typeof fetch;
@@ -221,5 +227,43 @@ describe("BrainClient como TurnContext", () => {
 			})) as unknown as typeof fetch;
 		const slow = new BrainClient({ baseUrl: "http://brain.test", apiKey: "k", http, contextTimeoutMs: 20 });
 		await expect(slow.build({ channelId: "c1", authorId: "u1", text: "oi" })).rejects.toThrow();
+	});
+});
+
+describe("BrainClient como GroupProfile", () => {
+	it("busca o cartao do canal e devolve o texto", async () => {
+		const brain = fakeBrain();
+		brain.state.profile = "Correções feitas ao bot (siga sempre):\n- Não chamar o Caio de Kaio.";
+		expect(await client(brain).profile("web:s1/x")).toBe("Correções feitas ao bot (siga sempre):\n- Não chamar o Caio de Kaio.");
+		expect(brain.calls).toEqual([{ method: "GET", path: "/v1/channels/web%3As1%2Fx/profile", auth: "Bearer segredo", body: undefined }]);
+	});
+
+	it("canal sem cartao devolve null", async () => {
+		expect(await client(fakeBrain()).profile("c1")).toBeNull();
+	});
+
+	it("servico fora do ar lanca, para a Persona cair no ultimo cartao bom", async () => {
+		await expect(client(fakeBrain(), "errada").profile("c1")).rejects.toThrow("memória HTTP 401");
+	});
+});
+
+describe("BrainClient como LegacyFactImport", () => {
+	it("manda os fatos legados no formato do servico e devolve a contagem", async () => {
+		const brain = fakeBrain();
+		const report = await client(brain).importLegacy([
+			{ channelId: "c1", subjectId: "u1", kind: "fato", statement: "Ana joga Terraria." },
+			{ channelId: "c1", subjectId: "group:c1", kind: "combinado", statement: "Sextou é sagrado." },
+		]);
+		expect(report).toEqual({ imported: 2, skipped: 0 });
+		expect(brain.state.imported).toEqual([
+			{ channel_id: "c1", subject_id: "u1", kind: "fato", statement: "Ana joga Terraria." },
+			{ channel_id: "c1", subject_id: "group:c1", kind: "combinado", statement: "Sextou é sagrado." },
+		]);
+	});
+
+	it("lista vazia nao chama o servico", async () => {
+		const brain = fakeBrain();
+		expect(await client(brain).importLegacy([])).toEqual({ imported: 0, skipped: 0 });
+		expect(brain.calls).toEqual([]);
 	});
 });

@@ -8,9 +8,9 @@ describe("SqliteConfigStore", () => {
 
 	it("registra quando cada chave foi gravada", () => {
 		const config = new SqliteConfigStore(openDatabase(":memory:"));
-		expect(config.updatedAt("chat.model")).toBe("");
-		config.set("chat.model", "x");
-		expect(config.updatedAt("chat.model")).not.toBe("");
+		expect(config.updatedAt("judge.threshold")).toBe("");
+		config.set("judge.threshold", 0.5);
+		expect(config.updatedAt("judge.threshold")).not.toBe("");
 	});
 
 	it("avisa assinantes quando uma chave muda", () => {
@@ -25,7 +25,7 @@ describe("SqliteConfigStore", () => {
 
 	it("valor corrompido no banco cai no padrao", () => {
 		const db = openDatabase(":memory:");
-		db.prepare("INSERT INTO config (key, value) VALUES (?, ?);").run("chat.model", "{nao-json");
-		expect(new SqliteConfigStore(db).get("chat.model")).toBe("");
+		db.prepare("INSERT INTO config (key, value) VALUES (?, ?);").run("judge.threshold", "{nao-json");
+		expect(new SqliteConfigStore(db).get("judge.threshold")).toBe(0.3);
 	});
 });

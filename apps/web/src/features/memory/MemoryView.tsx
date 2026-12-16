@@ -111,7 +111,7 @@ export default function MemoryView({ active }: { active: boolean }) {
             ) : visible.length === 0 ? (
               <Empty
                 title={blocks.length === 0 ? "memória vazia" : "nada bate com a busca"}
-                hint={blocks.length === 0 ? "o bot escreve aqui pela tool memory ou pela revisão em segundo plano." : undefined}
+                hint={blocks.length === 0 ? "o bot escreve aqui pela tool memory; você também pode editar pelo painel." : undefined}
               />
             ) : (
               <ul className="divide-y">

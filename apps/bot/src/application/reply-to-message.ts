@@ -48,7 +48,7 @@ export interface ReplyDeps {
 	logger: Logger;
 	settings: () => ReplySettings;
 	/** Soul + memoria do grupo (Persona): vale na criacao da sessao do canal. */
-	systemPromptFor: (channelId: string) => string;
+	systemPromptFor: (channelId: string) => Promise<string>;
 	/** Turno: a mensagem (quem fala) e o contexto que vale so nele: o que o bot sabe dela, conversa recente (Persona). */
 	turn: (turn: Turn) => Promise<TurnParts> | TurnParts;
 	/** Blocos que as tools guardaram para o canal durante o turno (vereditos); vao no fim da resposta. */
@@ -118,11 +118,11 @@ export class ReplyToMessage {
 		const role = roleOf(message.authorId, settings.adminIds);
 		logger.info(`resposta canal=${message.channelId} role=${role} len=${message.text.length}`);
 		try {
-			const systemPrompt = this.deps.systemPromptFor(message.channelId);
 			// Sobra de turno que falhou nao pode colar nesta resposta.
 			this.deps.appendix?.(message.channelId);
 			const reply = await target.whileWorking(async () => {
-				const turn = await this.deps.turn(message);
+				// Os dois podem consultar o servico de memoria: juntos e ja com o indicador de trabalho ligado.
+				const [systemPrompt, turn] = await Promise.all([this.deps.systemPromptFor(message.channelId), this.deps.turn(message)]);
 				const note = await this.deps.prejudge?.(message.channelId, message.text);
 				return agent.ask({
 					channelId: message.channelId,

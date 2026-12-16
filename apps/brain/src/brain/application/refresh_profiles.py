@@ -5,10 +5,13 @@ from collections.abc import Callable
 from datetime import datetime, timedelta
 
 from brain.application.ports import FactStore, MemberDirectory, ProfileStore, ProfileWriter
+from brain.domain.facts import BOT_SUBJECT, is_group_subject
 from brain.domain.profiles import (
+	DEFAULT_GROUP_PROFILE_MAX_CHARS,
 	DEFAULT_PROFILE_MAX_CHARS,
 	DEFAULT_REFRESH_INTERVAL,
 	Profile,
+	compose_group_card,
 	order_facts_for_profile,
 	should_refresh,
 )
@@ -29,6 +32,7 @@ class RefreshProfiles:
 		clock: Callable[[], datetime],
 		min_interval: timedelta = DEFAULT_REFRESH_INTERVAL,
 		max_chars: int = DEFAULT_PROFILE_MAX_CHARS,
+		group_max_chars: int = DEFAULT_GROUP_PROFILE_MAX_CHARS,
 	) -> None:
 		self._profiles = profiles
 		self._facts = facts
@@ -37,6 +41,7 @@ class RefreshProfiles:
 		self._clock = clock
 		self._min_interval = min_interval
 		self._max_chars = max_chars
+		self._group_max_chars = group_max_chars
 
 	async def run(self) -> int:
 		"""Regenera os cartoes elegiveis; devolve quantos foram atualizados."""
@@ -52,18 +57,13 @@ class RefreshProfiles:
 				min_interval=self._min_interval,
 			):
 				continue
-			active_facts = await self._facts.list_by_member(
-				item.channel_id, item.member_id, limit=MAX_FACTS_FOR_PROFILE
-			)
-			ordered = order_facts_for_profile(active_facts)
-			if not ordered:
-				continue
-			entry = await self._members.resolve(item.channel_id, item.member_id)
-			member_name = entry.display_name if entry else item.member_id
 			try:
-				body = (
-					await self._writer.write(member_name=member_name, facts=ordered, max_chars=self._max_chars)
-				).strip()
+				if is_group_subject(item.member_id):
+					body = await self._group_card(item.channel_id, item.member_id)
+					limit = self._group_max_chars
+				else:
+					body = await self._member_card(item.channel_id, item.member_id)
+					limit = self._max_chars
 			except Exception:
 				logger.exception("falha ao gerar cartão canal=%s membro=%s", item.channel_id, item.member_id)
 				continue
@@ -73,10 +73,30 @@ class RefreshProfiles:
 				Profile(
 					channel_id=item.channel_id,
 					member_id=item.member_id,
-					body=body[: self._max_chars],
+					body=body[:limit],
 					facts_version=item.facts_version,
 					updated_at=now,
 				)
 			)
 			updated += 1
 		return updated
+
+	async def _member_card(self, channel_id: str, member_id: str) -> str:
+		active_facts = await self._facts.list_by_member(channel_id, member_id, limit=MAX_FACTS_FOR_PROFILE)
+		ordered = order_facts_for_profile(active_facts)
+		if not ordered:
+			return ""
+		entry = await self._members.resolve(channel_id, member_id)
+		member_name = entry.display_name if entry else member_id
+		return (await self._writer.write(member_name=member_name, facts=ordered, max_chars=self._max_chars)).strip()
+
+	async def _group_card(self, channel_id: str, group_id: str) -> str:
+		"""Licoes do bot literais no topo; o escritor resume so o que e do grupo."""
+		lessons = await self._facts.list_by_member(channel_id, BOT_SUBJECT, limit=MAX_FACTS_FOR_PROFILE)
+		group_facts = order_facts_for_profile(
+			await self._facts.list_by_member(channel_id, group_id, limit=MAX_FACTS_FOR_PROFILE)
+		)
+		summary = ""
+		if group_facts:
+			summary = (await self._writer.write_group(facts=group_facts, max_chars=self._group_max_chars)).strip()
+		return compose_group_card(lessons, summary, max_chars=self._group_max_chars)

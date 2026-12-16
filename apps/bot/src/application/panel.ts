@@ -106,12 +106,4 @@ export class Panel {
 			for (const conversation of sessions.conversations()) sessions.forget(conversation);
 		}
 	}
-
-	model(): string {
-		return this.deps.config.all().chat.model;
-	}
-
-	setModel(model: string): void {
-		this.deps.config.set("chat.model", model);
-	}
 }

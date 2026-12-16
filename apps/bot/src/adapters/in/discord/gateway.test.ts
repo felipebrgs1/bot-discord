@@ -69,7 +69,7 @@ function setup(
 		clock,
 		logger,
 		settings: () => ({ cooldownMs: 0, adminIds: [] }),
-		systemPromptFor: () => "",
+		systemPromptFor: async () => "",
 		turn: (turn) => {
 			turns.push(turn);
 			return { context: "", message: turn.text };
@@ -129,7 +129,7 @@ function setup(
 	const prompting = new ImagePromptWriter({
 		agents: writers,
 		logger,
-		systemPromptFor: () => "",
+		systemPromptFor: async () => "",
 		turnText: (turn) => `${turn.authorName} (${turn.messageId}): ${turn.text}`,
 	});
 	const souls = new FakeSoulStore();

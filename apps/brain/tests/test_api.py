@@ -5,6 +5,8 @@ from httpx import ASGITransport, AsyncClient
 
 from brain.adapters.api import create_app
 from brain.application.about_member import AboutMember
+from brain.application.group_profile import GroupProfileLookup
+from brain.application.import_facts import ImportLegacyFacts
 from brain.application.ingest import Ingest
 from brain.application.search import Search
 from brain.application.turn_context import TurnContext
@@ -61,6 +63,8 @@ async def client(
 		search=Search(index, clock),
 		about=AboutMember(facts=facts, members=members),
 		turn_context=TurnContext(profiles=profiles, facts=facts, episodes=index, members=members),
+		group_profile=GroupProfileLookup(profiles),
+		import_facts=ImportLegacyFacts(facts=facts, profiles=profiles, clock=clock),
 		api_key="segredo",
 	)
 	async with AsyncClient(transport=ASGITransport(app=app), base_url="http://brain") as http:
@@ -218,3 +222,39 @@ async def test_contexto_do_turno_devolve_texto_e_secoes_com_autenticacao(
 	assert "[perfil de Ana]\nJoga Terraria às sextas." in data["context"]
 	assert "[perfil de Bruno, citado na mensagem]\nLargou Elden Ring no segundo chefe." in data["context"]
 	assert [s["kind"] for s in data["sections"]] == ["speaker_profile", "mentioned_profile"]
+
+
+async def test_cartao_do_grupo_vem_da_rota_do_canal_e_exige_chave(
+	client: AsyncClient,
+	stores: tuple[FakeMessageLog, FakeEpisodeIndex, FakeFactStore, FakeMemberDirectory, FakeProfileStore, FakeClock],
+):
+	profiles = stores[4]
+	assert (await client.get("/v1/channels/c1/profile")).status_code == 401
+	assert (await client.get("/v1/channels/c1/profile", headers=AUTH)).json() == {"body": None}
+	await profiles.save(Profile("c1", "group:c1", "Sextou é sagrado.", 1, later(0)))
+	await profiles.save(Profile("c2", "group:c2", "Outro grupo.", 1, later(0)))
+	assert (await client.get("/v1/channels/c1/profile", headers=AUTH)).json() == {"body": "Sextou é sagrado."}
+
+
+async def test_importacao_de_fatos_legados_e_idempotente_pela_rota(
+	client: AsyncClient,
+	stores: tuple[FakeMessageLog, FakeEpisodeIndex, FakeFactStore, FakeMemberDirectory, FakeProfileStore, FakeClock],
+):
+	facts = stores[2]
+	body = {
+		"facts": [
+			{"channel_id": "c1", "subject_id": "id-bruno", "kind": "fato", "statement": "Bruno joga LoL."},
+			{"channel_id": "c1", "subject_id": "group:c1", "kind": "combinado", "statement": "Sexta é sagrada."},
+		]
+	}
+	assert (await client.post("/v1/facts/import", json=body)).status_code == 401
+	first = await client.post("/v1/facts/import", headers=AUTH, json=body)
+	again = await client.post("/v1/facts/import", headers=AUTH, json=body)
+	assert first.json() == {"imported": 2, "skipped": 0}
+	assert again.json() == {"imported": 0, "skipped": 2}
+	assert [f.source for f in await facts.list_by_member("c1", "id-bruno")] == ["legacy"]
+
+
+async def test_importacao_com_tipo_desconhecido_e_422(client: AsyncClient):
+	bad = {"facts": [{"channel_id": "c1", "subject_id": "id-bruno", "kind": "inventado", "statement": "x"}]}
+	assert (await client.post("/v1/facts/import", headers=AUTH, json=bad)).status_code == 422

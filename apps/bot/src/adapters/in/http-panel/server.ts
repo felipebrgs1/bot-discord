@@ -232,12 +232,6 @@ export function createPanelHandler(deps: PanelServerDeps): (req: IncomingMessage
 		if (path === "/api/participation" && method === "GET") return json<Api.ParticipationList>(res, 200, { items: [] });
 		if (path.startsWith("/api/participation/") && method === "POST") return json<Api.Changed>(res, 200, { changed: true });
 
-		if (path === "/api/models" && method === "GET") return json<Api.ModelCatalog>(res, 200, { models: [], model: panel.model() });
-		if (path === "/api/model" && method === "PUT") {
-			const model = str((await readBody(req))["model"]) ?? "";
-			panel.setModel(model);
-			return json<Api.ModelChanged>(res, 200, { model, restart_required: true });
-		}
 		return fail(res, 404, "rota desconhecida");
 	}
 

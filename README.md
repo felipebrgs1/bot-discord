@@ -9,7 +9,7 @@ hexagonal e TDD. Regras de trabalho em `AGENTS.md`.
 ## Funcionalidades
 
 - Respostas com agente de IA, com gatilhos, cooldown e papeis configuraveis
-- Memoria de longo prazo por canal, com consolidacao periodica
+- Memoria de longo prazo: blocos explicitos (tool `memory` e painel) e, com o servico de memoria, fatos e cartoes aprendidos da conversa
 - Busca no historico por significado (opcional): servico em Python com LangChain e pgvector
 - Ferramentas do agente: busca na web, leitura de paginas, download de midia e imagens
 - Painel web: chat, logs, memorias, metricas e configuracao
@@ -62,7 +62,6 @@ Arquivo `.env` na raiz (modelo em `.env.example`):
 |---|---|
 | `DISCORD_TOKEN` | Obrigatorio. Token do bot. |
 | `AGENT_MODEL` | Modelo da conversa, `provider/id` do pi (ex.: `openai-codex/gpt-6-luna`). Vazio = padrao do pi. Vale ao reiniciar. |
-| `CHAT_API_KEY` ou `OPENCODE_API_KEY` | Chave do modelo usado na consolidacao de memoria (o modelo e o campo do painel). |
 | `DASHBOARD_PASSWORD` | Senha do painel. |
 | `DASHBOARD_PORT` | Porta do painel (padrao 8080; 0 desliga). |
 | `DASHBOARD_HOST` | Host do painel (padrao `127.0.0.1`). |
@@ -83,6 +82,18 @@ Opcional. O bot copia o historico dos canais para o servico, que corta a convers
 episodios e indexa cada um por significado (embedding) e por palavra. A tool
 `search_history` passa a achar "raiva no jogo de tiro" em "ficou puto no Valorant".
 Com o servico fora do ar o bot volta sozinho para a busca por palavra.
+
+O servico tambem e a unica fonte de memoria aprendida: extrai fatos de cada pessoa e do grupo
+(piadas internas, combinados, eventos) e as correcoes feitas ao bot (licoes), e gera os cartoes
+que entram no prompt. O bot nao tem mais revisao de memoria em segundo plano. **Sem `BRAIN_URL`
+o bot responde normalmente, mas nao aprende nada sozinho**: so a tool `memory` e o painel escrevem
+nos blocos de memoria.
+
+Migrar os blocos antigos (uma vez, idempotente; os blocos ficam como estao):
+
+```bash
+cd apps/bot && bun scripts/export-blocks.ts
+```
 
 ```bash
 docker compose up -d --build        # na raiz: Postgres com pgvector + servico

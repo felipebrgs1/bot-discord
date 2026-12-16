@@ -1,7 +1,7 @@
 #!/usr/bin/env bun
 /**
  * Sobe o bot: `bun src/main/run.ts`. Segredos no .env da raiz do repositorio, o
- * mesmo do compose da memoria (DISCORD_TOKEN, CHAT_API_KEY/OPENCODE_API_KEY,
+ * mesmo do compose da memoria (DISCORD_TOKEN, BRAIN_URL/BRAIN_API_KEY,
  * DASHBOARD_PASSWORD...). Banco: BOT_DB ou apps/bot/data/bot.db.
  * O painel e servido do build do apps/web.
  */

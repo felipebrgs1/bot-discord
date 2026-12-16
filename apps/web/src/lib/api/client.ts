@@ -153,8 +153,6 @@ export function createApi({ fetch, onUnauthorized }: ApiOptions) {
 
 		discordConfig: () => request<Api.DiscordConfig>("/api/config/discord"),
 		saveDiscordConfig: (form: Api.DiscordConfig) => request<Api.Saved>("/api/config/discord", put(form)),
-		models: () => request<Api.ModelCatalog>("/api/models"),
-		setModel: (model: string) => request<Api.ModelChanged>("/api/model", put({ model } satisfies Api.SetModelRequest)),
 
 		participation: () => request<Api.ParticipationList>("/api/participation"),
 	};

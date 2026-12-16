@@ -17,7 +17,7 @@ function parseEntries(text: string): string[] {
 
 const scopeOf = (s: string): MemoryScope => (s === "user" ? "user" : "group");
 
-/** Tabelas `memory_blocks`, `memory_block_versions` e `memory_cursors`. */
+/** Tabelas `memory_blocks` e `memory_block_versions`. */
 export class SqliteMemoryStore implements MemoryStore, MemoryAdmin {
 	private readonly db: DatabaseSync;
 
@@ -54,21 +54,6 @@ export class SqliteMemoryStore implements MemoryStore, MemoryAdmin {
 			}
 			throw err;
 		}
-	}
-
-	cursor(channelId: string): number {
-		const row = this.db.prepare("SELECT last_rowid FROM memory_cursors WHERE channel_id = ?;").get(channelId) as
-			| { last_rowid: number }
-			| undefined;
-		return row?.last_rowid ?? 0;
-	}
-
-	setCursor(channelId: string, seq: number): void {
-		this.db
-			.prepare(
-				"INSERT INTO memory_cursors (channel_id, last_rowid) VALUES (?, ?) ON CONFLICT(channel_id) DO UPDATE SET last_rowid = excluded.last_rowid;",
-			)
-			.run(channelId, seq);
 	}
 
 	blocks(): MemoryBlockRecord[] {

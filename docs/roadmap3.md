@@ -34,6 +34,8 @@ Os blocos de memoria nao somem: viram so memoria explicita, escrita pela tool `m
 - No painel, comparar `memory_review` com `chat`: requisicoes, tokens de entrada e custo.
 - Se a revisao for parte pequena do gasto, este roadmap perde prioridade. Registrar o numero aqui antes de seguir.
 
+**Resultado (dez/2026):** nao ha o que medir. Em producao a revisao de memoria do bot falha com HTTP 403 a cada 90s (modelo `claude-haiku-5-5` em `https://opencode.ai/inference/go/v1`), ou seja, ja nao produz nada. O roadmap segue sem esperar a medicao.
+
 ### 2. Fatos e cartao do grupo (servico)
 
 - `Fact.subject_id` aceita o grupo: `group:<channel_id>`.

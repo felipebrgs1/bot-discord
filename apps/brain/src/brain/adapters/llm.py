@@ -13,14 +13,17 @@ from pydantic import BaseModel, Field, SecretStr
 
 from brain.application.ports import MemberEntry
 from brain.domain.episodes import Episode
-from brain.domain.facts import Fact, FactCandidate, ReconcileDecision, ValidFactCandidate
+from brain.domain.facts import Fact, FactCandidate, ReconcileDecision, ValidFactCandidate, group_subject
 
 TIMEOUT_SECONDS = 60.0
 
 EXTRACT_SYSTEM_PROMPT = """\
 Você extrai fatos duráveis sobre membros de um grupo de Discord a partir de um trecho de conversa.
 
-Retorne apenas fatos que valham para futuras conversas (gostos, opiniões, fatos pessoais, hábitos, relações, bordões).
+Retorne apenas fatos que valham para futuras conversas. Cada fato é de UMA pessoa, do GRUPO ou do BOT:
+- de uma pessoa: gostos, opiniões, fatos pessoais, hábitos, relações, bordões;
+- do grupo: o que pertence ao grupo todo, não a quem falou ("sextou é sagrado" é do grupo, não de quem escreveu);
+- do bot: correção que alguém fez ao bot ("não chama o Caio de Kaio").
 NÃO extraia:
 - papo do dia ou assunto passageiro ("vou almoçar agora", "que calor hoje");
 - notícias, links ou comentários sobre terceiros fora do grupo sem posição pessoal;
@@ -28,16 +31,27 @@ NÃO extraia:
 - perguntas pontuais ou reações vazias ("kkkk", "vdd", "boa").
 
 Regras obrigatórias para cada fato:
-- `subject_id`: id exato da pessoa sobre quem é o fato (use a lista de participantes e membros conhecidos).
-  Nunca extraia fato sobre bots.
-- `kind`: exatamente um entre `gosto`, `opiniao`, `fato`, `habito`, `relacao`, `bordao`.
-- `statement`: frase curta e autocontida em português (máximo 200 caracteres), contendo o nome da pessoa
-  (ex.: "Bruno acha Elden Ring difícil demais e largou no segundo chefe.").
+- `subject_id`: id exato da pessoa sobre quem é o fato (use a lista de participantes e membros conhecidos);
+  `{group_subject}` para fato do grupo; `bot` para correção feita ao bot. Nunca extraia fato sobre outros bots.
+- `kind`: para pessoa, exatamente um entre `gosto`, `opiniao`, `fato`, `habito`, `relacao`, `bordao`;
+  para o grupo, um entre `piada_interna`, `combinado`, `evento`; para o bot, `licao`.
+  Não misture: tipo de pessoa só em pessoa, tipo de grupo só no grupo, `licao` só em `bot`.
+- `statement`: frase curta e autocontida em português (máximo 200 caracteres). Fato de pessoa contém o nome dela
+  (ex.: "Bruno acha Elden Ring difícil demais e largou no segundo chefe."); lição é uma instrução direta
+  ("Não chamar o Caio de Kaio.").
 - `source`: `self` se a própria pessoa falou isso de si; `other` se outra pessoa disse isso sobre ela.
 - `evidence`: lista com 1 ou mais `message_id` humanos do trecho que comprovam o fato.
   Nunca use mensagem de bot como evidência.
 
 Se o trecho não tiver nenhum fato durável, devolva `facts: []`.
+"""
+GROUP_PROFILE_SYSTEM_PROMPT = """\
+Você escreve o cartão do grupo de um canal de Discord, em português: o que é de todos, não de uma pessoa.
+
+Regras:
+- Resuma em 1 ou 2 parágrafos curtos (no máximo {max_chars} caracteres), direto ao ponto, sem saudação nem título.
+- Fale de piadas internas, combinados e eventos do grupo, dando o sentido de cada um para quem chega agora.
+- Não invente nada além dos fatos fornecidos.
 """
 
 RECONCILE_SYSTEM_PROMPT = """\
@@ -67,7 +81,9 @@ Regras:
 
 class ExtractedFactSchema(BaseModel):
 	subject_id: str
-	kind: Literal["gosto", "opiniao", "fato", "habito", "relacao", "bordao"]
+	kind: Literal[
+		"gosto", "opiniao", "fato", "habito", "relacao", "bordao", "piada_interna", "combinado", "evento", "licao"
+	]
 	statement: str = Field(max_length=200)
 	source: Literal["self", "other"]
 	evidence: list[str]
@@ -161,7 +177,9 @@ class OpenRouterFactExtractor:
 	async def extract(self, episode: Episode, members: Sequence[MemberEntry]) -> list[FactCandidate]:
 		result: object = await self._runner.ainvoke(
 			[
-				SystemMessage(content=EXTRACT_SYSTEM_PROMPT),
+				SystemMessage(
+					content=EXTRACT_SYSTEM_PROMPT.replace("{group_subject}", group_subject(episode.channel_id))
+				),
 				HumanMessage(content=_format_episode(episode, members)),
 			]
 		)
@@ -238,6 +256,13 @@ class OpenRouterProfileWriter:
 		)
 		chat = _chat_model(base_url=base_url, model=model, api_key=api_key, http_async_client=http_async_client)
 		self._chain: Runnable[dict[str, object], str] = prompt | chat | StrOutputParser()  # pyright: ignore[reportUnknownVariableType]
+		group_prompt = ChatPromptTemplate.from_messages(
+			[
+				("system", GROUP_PROFILE_SYSTEM_PROMPT),
+				("human", "Fatos ativos do grupo (em ordem de prioridade):\n{facts_list}"),
+			]
+		)
+		self._group_chain: Runnable[dict[str, object], str] = group_prompt | chat | StrOutputParser()  # pyright: ignore[reportUnknownVariableType]
 
 	async def write(self, *, member_name: str, facts: Sequence[Fact], max_chars: int = 600) -> str:
 		lines = [
@@ -250,4 +275,9 @@ class OpenRouterProfileWriter:
 				"max_chars": max_chars,
 			}
 		)
+		return text.strip()
+
+	async def write_group(self, *, facts: Sequence[Fact], max_chars: int = 1500) -> str:
+		lines = [f"- [{f.kind}] {f.statement}" for f in facts]
+		text = await self._group_chain.ainvoke({"facts_list": "\n".join(lines), "max_chars": max_chars})
 		return text.strip()

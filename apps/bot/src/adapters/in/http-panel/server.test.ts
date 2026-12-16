@@ -280,10 +280,10 @@ describe("config", () => {
 		});
 	});
 
-	it("model (consolidacao): PUT troca e pede reinicio, GET mostra", async () => {
+	it("o modelo de consolidacao saiu do painel: /api/model e /api/models nao existem", async () => {
 		const { handler } = setup();
-		expect(j(await request(handler, "PUT", "/api/model", { body: { model: "x-model" } }))).toEqual({ model: "x-model", restart_required: true });
-		expect(j(await request(handler, "GET", "/api/models"))).toEqual({ models: [], model: "x-model" });
+		expect((await request(handler, "PUT", "/api/model", { body: { model: "x" } })).status).toBe(404);
+		expect((await request(handler, "GET", "/api/models")).status).toBe(404);
 	});
 
 	it("participacao responde stubs", async () => {

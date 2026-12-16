@@ -1,6 +1,7 @@
 export type MemberFactKind = "gosto" | "opiniao" | "fato" | "habito" | "relacao" | "bordao";
 
-export type MemberFactSource = "self" | "other";
+/** `legacy`: entrada importada dos blocos de memoria antigos do bot. */
+export type MemberFactSource = "self" | "other" | "legacy";
 
 export interface MemberFactQuery {
 	channelId: string;

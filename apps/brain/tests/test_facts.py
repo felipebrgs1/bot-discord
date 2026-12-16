@@ -209,3 +209,40 @@ def test_add_e_noop():
 	)
 	assert noop.upsert == ()
 	assert noop.supersede == ()
+
+
+def test_o_que_e_do_grupo_fica_com_o_dono_do_grupo_e_so_com_tipo_de_grupo():
+	ep = make_episode(msg(1, 0, "sextou é sagrado, ninguém marca nada sexta", "ana"))
+	candidates = [
+		FactCandidate("group:c1", "piada_interna", "Sextou é sagrado no grupo.", "other", ("c1-m1",)),
+		# tipo de pessoa no dono do grupo, e o contrario
+		FactCandidate("group:c1", "gosto", "O grupo gosta de sexta.", "other", ("c1-m1",)),
+		FactCandidate("id-ana", "piada_interna", "Ana tem uma piada interna.", "self", ("c1-m1",)),
+		# grupo de outro canal
+		FactCandidate("group:c2", "combinado", "Sexta é sagrada.", "other", ("c1-m1",)),
+	]
+	valid = validate_candidates(candidates, ep)
+	assert [(c.subject_id, c.kind) for c in valid] == [("group:c1", "piada_interna")]
+
+
+def test_fato_do_grupo_sem_evidencia_humana_e_descartado():
+	ep = make_episode(msg(1, 0, "sextou", "ana"), msg(2, 1, "sextou é sagrado", "bot", from_bot=True))
+	candidate = FactCandidate("group:c1", "combinado", "Sextou é sagrado.", "other", ("c1-m2",))
+	assert validate_candidates([candidate], ep) == []
+
+
+def test_licao_so_vale_para_o_dono_bot_e_sem_exigir_nome_de_pessoa():
+	ep = make_episode(msg(1, 0, "não é Kaio, é Caio, para de errar", "ana"))
+	candidates = [
+		FactCandidate("bot", "licao", "Não chamar o Caio de Kaio.", "other", ("c1-m1",)),
+		FactCandidate("id-ana", "licao", "Ana corrigiu o bot.", "self", ("c1-m1",)),
+		FactCandidate("bot", "gosto", "O bot gosta de Caio.", "other", ("c1-m1",)),
+	]
+	valid = validate_candidates(candidates, ep)
+	assert [(c.subject_id, c.kind) for c in valid] == [("bot", "licao")]
+
+
+def test_extrator_nao_pode_criar_fato_legado():
+	ep = make_episode(msg(1, 0, "gosto de café", "ana"))
+	candidate = FactCandidate("id-ana", "gosto", "Ana gosta de café.", "legacy", ("c1-m1",))
+	assert validate_candidates([candidate], ep) == []

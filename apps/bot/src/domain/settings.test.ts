@@ -6,8 +6,7 @@ describe("defaultSettings", () => {
 		const s = defaultSettings();
 		expect(s.discord).toEqual({ guild_id: "", channel_ids: [], admin_ids: [] });
 		expect(s.bot.reply_cooldown_ms).toBe(4000);
-		expect(s.chat.model).toBe("");
-		expect(s.memory.batch_size).toBe(50);
+		expect(s.memory.context_max_tokens).toBe(3000);
 		expect(s.judge.enabled).toBe(false);
 		expect(s.dashboard.web_user_id).toBe("");
 	});
@@ -49,13 +48,8 @@ describe("settingsFrom", () => {
 		expect(s.discord.guild_id).toBe("");
 	});
 
-	it("protocolo do chat vem openai por padrao e aceita anthropic", () => {
-		expect(defaultSettings().chat.protocol).toBe("openai");
-		expect(settingsFrom([{ key: "chat.protocol", value: "anthropic" }]).chat.protocol).toBe("anthropic");
-	});
-
 	it("chave pontuada troca um campo", () => {
-		expect(settingsFrom([{ key: "chat.model", value: "gpt-x" }]).chat.model).toBe("gpt-x");
+		expect(settingsFrom([{ key: "judge.threshold", value: 0.9 }]).judge.threshold).toBe(0.9);
 	});
 
 	it("pontuada vence secao, em qualquer ordem", () => {

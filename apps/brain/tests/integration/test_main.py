@@ -194,3 +194,37 @@ async def test_backfill_enfileira_episodios_antigos_da_fase_1_com_limite(databas
 def test_chave_curta_impede_subir():
 	with pytest.raises(ValueError):
 		Settings(database_url="postgresql+asyncpg://x", api_key="curta", embeddings_api_key="k")
+
+
+async def test_fatos_legados_viram_cartao_do_grupo_com_licao_no_postgres(database_url: str):
+	settings = Settings(database_url=database_url, api_key=KEY, embeddings_api_key="sem-uso", embeddings_dimensions=32)
+	composed = await compose(
+		settings,
+		embeddings=DeterministicFakeEmbedding(size=32),
+		extractor=FakeFactExtractor(),
+		reconciler=FakeFactReconciler(),
+		profile_writer=FakeProfileWriter(),
+	)
+	try:
+		async with composed.engine.begin() as conn:
+			await conn.execute(text("TRUNCATE facts, member_profiles, member_fact_versions"))
+		auth = {"Authorization": f"Bearer {KEY}"}
+		body = {
+			"facts": [
+				{"channel_id": "c1", "subject_id": "group:c1", "kind": "combinado", "statement": "Sexta é sagrada."},
+				{"channel_id": "c1", "subject_id": "bot", "kind": "licao", "statement": "Não chamar o Caio de Kaio."},
+			]
+		}
+		async with AsyncClient(transport=ASGITransport(app=composed.app), base_url="http://brain") as http:
+			assert (await http.get("/v1/channels/c1/profile", headers=auth)).json() == {"body": None}
+			first = await http.post("/v1/facts/import", headers=auth, json=body)
+			again = await http.post("/v1/facts/import", headers=auth, json=body)
+			assert first.json() == {"imported": 2, "skipped": 0}
+			assert again.json() == {"imported": 0, "skipped": 2}
+			assert composed.refresh_profiles is not None
+			assert await composed.refresh_profiles.run() == 1
+			card = (await http.get("/v1/channels/c1/profile", headers=auth)).json()["body"]
+			assert card.startswith("Correções feitas ao bot")
+			assert card.index("Não chamar o Caio de Kaio.") < card.index("Sexta é sagrada.")
+	finally:
+		await composed.engine.dispose()

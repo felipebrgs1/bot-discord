@@ -1,6 +1,7 @@
 import { describe, expect, it } from "bun:test";
 import { MEMORY_GUIDANCE, MEMORY_LIMITS } from "@/domain/memory.ts";
 import { DECISION_GUIDANCE } from "@/domain/verdict.ts";
+import { FakeGroupProfile } from "@/test-support/fakes/group-profile.ts";
 import { FakeLogger } from "@/test-support/fakes/logger.ts";
 import { FakeMemoryStore } from "@/test-support/fakes/memory-store.ts";
 import { FakeMessageStore } from "@/test-support/fakes/message-store.ts";
@@ -8,31 +9,88 @@ import { FakeSoulStore } from "@/test-support/fakes/soul-store.ts";
 import { FakeTurnContext } from "@/test-support/fakes/turn-context.ts";
 import { Persona } from "./persona.ts";
 
-function setup(opts: { withTurnContext?: boolean } = {}) {
+function setup(opts: { withTurnContext?: boolean; withGroupProfile?: boolean } = {}) {
 	const souls = new FakeSoulStore();
 	const store = new FakeMemoryStore();
 	const messages = new FakeMessageStore();
 	const turnContext = opts.withTurnContext ? new FakeTurnContext() : undefined;
+	const groupProfile = opts.withGroupProfile ? new FakeGroupProfile() : undefined;
 	const logger = new FakeLogger();
 	store.write({ scope: "user", ownerId: "u1" }, ["ama Terraria"], "seed");
 	store.write({ scope: "group", ownerId: "c1" }, ["sextou é sagrado"], "seed");
-	return { souls, messages, turnContext, logger, persona: new Persona(souls, store, messages, turnContext, logger) };
+	return { souls, messages, turnContext, groupProfile, logger, persona: new Persona(souls, store, messages, turnContext, groupProfile, logger) };
 }
 
 describe("Persona.systemPromptFor", () => {
-	it("soul do canal, como usar a memoria, como decidir e o bloco do grupo inteiro, sem memoria de pessoa", () => {
+	it("sem servico de memoria o prompt e o de hoje: soul, como usar a memoria, como decidir e o bloco do grupo", async () => {
 		const { souls, persona } = setup();
 		souls.ensureSeed("sou o elmatadore");
-		expect(persona.systemPromptFor("c1")).toBe(
+		expect(await persona.systemPromptFor("c1")).toBe(
 			["sou o elmatadore", MEMORY_GUIDANCE, DECISION_GUIDANCE, `[memória do grupo] (16/${MEMORY_LIMITS.group})\n- sextou é sagrado`].join("\n\n"),
 		);
 	});
 
-	it("bloco vazio aparece vazio (o modelo ve o teto e sabe que pode escrever)", () => {
+	it("bloco vazio aparece vazio (o modelo ve o teto e sabe que pode escrever)", async () => {
 		const { persona } = setup();
-		expect(persona.systemPromptFor("c9")).toBe(
+		expect(await persona.systemPromptFor("c9")).toBe(
 			[MEMORY_GUIDANCE, DECISION_GUIDANCE, `[memória do grupo] (0/${MEMORY_LIMITS.group})\n(vazia)`].join("\n\n"),
 		);
+	});
+
+	it("prompt da sessao junta o bloco do grupo e o cartao do servico", async () => {
+		const { souls, groupProfile, persona } = setup({ withGroupProfile: true });
+		souls.ensureSeed("sou o elmatadore");
+		groupProfile?.cards.set("c1", "Correções feitas ao bot (siga sempre):\n- Não chamar o Caio de Kaio.");
+		expect(await persona.systemPromptFor("c1")).toBe(
+			[
+				"sou o elmatadore",
+				MEMORY_GUIDANCE,
+				DECISION_GUIDANCE,
+				`[memória do grupo] (16/${MEMORY_LIMITS.group})\n- sextou é sagrado`,
+				"[cartão do grupo, do serviço de memória]\nCorreções feitas ao bot (siga sempre):\n- Não chamar o Caio de Kaio.",
+			].join("\n\n"),
+		);
+	});
+
+	it("canal sem cartao no servico fica so com o bloco", async () => {
+		const { groupProfile, persona } = setup({ withGroupProfile: true });
+		expect(await persona.systemPromptFor("c9")).toBe(
+			[MEMORY_GUIDANCE, DECISION_GUIDANCE, `[memória do grupo] (0/${MEMORY_LIMITS.group})\n(vazia)`].join("\n\n"),
+		);
+		expect(groupProfile?.requests).toEqual(["c9"]);
+	});
+
+	it("servico fora do ar na criacao da sessao usa o ultimo cartao bom", async () => {
+		const { groupProfile, logger, persona } = setup({ withGroupProfile: true });
+		groupProfile?.cards.set("c1", "O grupo sagra a sexta.");
+		const good = await persona.systemPromptFor("c1");
+		if (groupProfile) groupProfile.failure = new Error("memória HTTP 503");
+		expect(await persona.systemPromptFor("c1")).toBe(good);
+		expect(logger.lines.some((l) => l.includes("cartão do grupo") && l.includes("c1"))).toBe(true);
+	});
+
+	it("servico fora do ar sem cartao anterior usa so o bloco, e outro canal nao herda o cartao", async () => {
+		const { groupProfile, persona } = setup({ withGroupProfile: true });
+		groupProfile?.cards.set("c1", "O grupo sagra a sexta.");
+		await persona.systemPromptFor("c1");
+		if (groupProfile) groupProfile.failure = new Error("fora");
+		expect(await persona.systemPromptFor("c2")).toBe(
+			[MEMORY_GUIDANCE, DECISION_GUIDANCE, `[memória do grupo] (0/${MEMORY_LIMITS.group})\n(vazia)`].join("\n\n"),
+		);
+	});
+
+	it("cartao novo substitui o guardado, e canal que perdeu o cartao no servico deixa de usa-lo", async () => {
+		const { groupProfile, persona } = setup({ withGroupProfile: true });
+		groupProfile?.cards.set("c1", "velho");
+		await persona.systemPromptFor("c1");
+		groupProfile?.cards.set("c1", "novo");
+		expect(await persona.systemPromptFor("c1")).toContain("novo");
+		groupProfile?.cards.delete("c1");
+		expect(await persona.systemPromptFor("c1")).not.toContain("novo");
+		if (groupProfile) groupProfile.failure = new Error("fora");
+		const afterOutage = await persona.systemPromptFor("c1");
+		expect(afterOutage).not.toContain("velho");
+		expect(afterOutage).not.toContain("novo");
 	});
 });
 

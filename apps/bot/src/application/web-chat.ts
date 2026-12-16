@@ -124,7 +124,7 @@ export class WebChat {
 			context: turn.context,
 			images: [],
 			source: "web",
-			systemPrompt: persona.systemPromptFor(conversation),
+			systemPrompt: await persona.systemPromptFor(conversation),
 			onToolStep: (step) => events.step(step),
 		});
 		return save("bot", "bot", answer, true);

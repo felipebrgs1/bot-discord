@@ -205,7 +205,7 @@ export interface MetricsSnapshot {
 	refresh_ms: number;
 }
 
-// --- config (/api/config/discord, /api/models, /api/model) ---
+// --- config (/api/config/discord) ---
 
 export interface DiscordConfig {
 	guild_id: string;
@@ -217,20 +217,6 @@ export interface DiscordConfig {
 
 export interface Saved {
 	saved: boolean;
-	restart_required: boolean;
-}
-
-export interface ModelCatalog {
-	models: string[];
-	model: string;
-}
-
-export interface SetModelRequest {
-	model: string;
-}
-
-export interface ModelChanged {
-	model: string;
 	restart_required: boolean;
 }
 

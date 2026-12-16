@@ -11,7 +11,7 @@ function memDb(): DatabaseSync {
 describe("migrations", () => {
 	it("applies all migrations and reports the version", () => {
 		const db = memDb();
-		expect(schemaVersion(db)).toBe(8);
+		expect(schemaVersion(db)).toBe(9);
 		const tables = db
 			.prepare("SELECT name FROM sqlite_master WHERE type IN ('table','trigger') ORDER BY name;")
 			.all() as { name: string }[];
@@ -29,7 +29,6 @@ describe("migrations", () => {
 			"open_loops",
 			"ai_requests",
 			"souls",
-			"memory_cursors",
 			"channel_soul",
 			"schema_migrations",
 		]) {
@@ -47,7 +46,7 @@ describe("migrations", () => {
 	it("is idempotent", () => {
 		const db = memDb();
 		migrate(db);
-		expect(schemaVersion(db)).toBe(8);
+		expect(schemaVersion(db)).toBe(9);
 		db.close();
 	});
 
@@ -124,7 +123,7 @@ describe("v8 memory-blocks", () => {
 		msg.run("c2", "u1", "m2", "oi");
 		msg.run("c1", "u1", "m3", "oi");
 		db.prepare("INSERT INTO memory_cursors (channel_id, last_rowid) VALUES ('c1', 1);").run();
-		migrate(db);
+		migrate(db, 8);
 		const names = (db.prepare("SELECT name FROM sqlite_master;").all() as { name: string }[]).map((r) => r.name);
 		for (const gone of ["memories", "memories_fts", "memory_versions", "episodes", "episodes_fts"]) {
 			expect(names, gone).not.toContain(gone);
@@ -134,6 +133,20 @@ describe("v8 memory-blocks", () => {
 			{ channel_id: "c2", last_rowid: 2 },
 		]);
 		expect(db.prepare("SELECT COUNT(*) AS n FROM memory_blocks;").get()).toEqual({ n: 0 });
+		db.close();
+	});
+});
+
+describe("v9 drop-memory-cursors", () => {
+	it("apaga a tabela do cursor da revisao, que saiu do bot, sem mexer nos blocos", () => {
+		const db = new DatabaseSync(":memory:");
+		migrate(db, 8);
+		db.prepare("INSERT INTO memory_blocks (scope, owner_id, entries) VALUES ('group', 'c1', '[\"sextou\"]');").run();
+		db.prepare("INSERT INTO memory_cursors (channel_id, last_rowid) VALUES ('c1', 5);").run();
+		migrate(db);
+		const names = (db.prepare("SELECT name FROM sqlite_master;").all() as { name: string }[]).map((r) => r.name);
+		expect(names).not.toContain("memory_cursors");
+		expect(db.prepare("SELECT entries FROM memory_blocks WHERE owner_id = 'c1';").get()).toEqual({ entries: '["sextou"]' });
 		db.close();
 	});
 });

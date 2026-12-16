@@ -22,7 +22,7 @@ export interface IdleNudgeDeps {
 	logger: Logger;
 	settings: () => { channelIds: readonly string[]; nudge: NudgeConfig };
 	/** Voz do bot no canal: personalidade + soul + memoria do grupo. */
-	instructionsFor: (channelId: string) => string;
+	instructionsFor: (channelId: string) => Promise<string>;
 	/** Manda o texto no canal (adapter do Discord). */
 	send: (channelId: string, chunks: readonly string[]) => Promise<void>;
 }
@@ -75,7 +75,7 @@ export class IdleNudge {
 	private async nudge(channelId: string, idleMin: number | undefined, history: readonly { authorName: string; body: string }[]): Promise<void> {
 		this.deps.logger.info(`cutucao canal=${channelId}${idleMin === undefined ? " forcado" : ""}`);
 		const answer = await this.deps.agents.run({
-			instructions: this.deps.instructionsFor(channelId),
+			instructions: await this.deps.instructionsFor(channelId),
 			text: nudgeText(idleMin, history.slice(-RECENT_LIMIT)),
 			tools: false,
 			conversationId: channelId,

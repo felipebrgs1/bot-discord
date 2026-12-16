@@ -1,6 +1,5 @@
 /**
- * Caso de uso: escrever na memoria em blocos (tool do agente, revisao em
- * segundo plano e painel). A regra (teto, trecho unico) mora no dominio; aqui
+ * Caso de uso: escrever na memoria em blocos (tool do agente e painel). A regra (teto, trecho unico) mora no dominio; aqui
  * le o bloco, aplica e so grava o que deu certo.
  */
 

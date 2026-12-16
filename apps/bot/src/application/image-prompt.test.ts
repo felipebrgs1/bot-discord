@@ -13,7 +13,7 @@ function setup() {
 	const writer = new ImagePromptWriter({
 		agents,
 		logger,
-		systemPromptFor: (channelId) => `grupo do ${channelId}: ana, beto`,
+		systemPromptFor: async (channelId) => `grupo do ${channelId}: ana, beto`,
 		turnText: (t) => `[contexto]\n${t.text}`,
 	});
 	return { agents, logger, writer };

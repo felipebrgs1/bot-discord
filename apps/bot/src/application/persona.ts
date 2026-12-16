@@ -1,5 +1,6 @@
 import { MEMORY_GUIDANCE, MEMORY_LIMITS, memoryBlockText, type RepliedLine, type TurnParts, turnParts, turnText } from "@/domain/memory.ts";
 import { DECISION_GUIDANCE } from "@/domain/verdict.ts";
+import type { GroupProfile } from "./ports/group-profile.ts";
 import type { Logger } from "./ports/logger.ts";
 import type { MemoryStore } from "./ports/memory-store.ts";
 import type { MessageStore } from "./ports/message-store.ts";
@@ -27,8 +28,8 @@ const QUERY_CONTEXT_LINES = 2;
 const errorText = (err: unknown) => (err instanceof Error ? err.message : String(err));
 
 /**
- * Prompt da sessao (soul + como usar a memoria + bloco do grupo: congelado na
- * criacao da sessao) e cada turno em duas partes: a mensagem (quem fala) e o
+ * Prompt da sessao (soul + como usar a memoria + bloco do grupo + cartao do grupo
+ * do servico: congelado na criacao da sessao) e cada turno em duas partes: a mensagem (quem fala) e o
  * contexto que vale so nele (bloco de quem fala + contexto recuperado + conversa recente).
  */
 export class Persona {
@@ -36,21 +37,53 @@ export class Persona {
 	private readonly memories: MemoryStore;
 	private readonly messages: MessageStore;
 	private readonly turnContext: TurnContext | undefined;
+	private readonly groupProfile: GroupProfile | undefined;
 	private readonly logger: Logger | undefined;
+	/** Ultimo cartao bom de cada canal, para quando o servico estiver fora do ar. */
+	private readonly lastGroupCard = new Map<string, string>();
 
-	constructor(souls: SoulStore, memories: MemoryStore, messages: MessageStore, turnContext?: TurnContext, logger?: Logger) {
+	constructor(
+		souls: SoulStore,
+		memories: MemoryStore,
+		messages: MessageStore,
+		turnContext?: TurnContext,
+		groupProfile?: GroupProfile,
+		logger?: Logger,
+	) {
 		this.souls = souls;
 		this.memories = memories;
 		this.messages = messages;
 		this.turnContext = turnContext;
+		this.groupProfile = groupProfile;
 		this.logger = logger;
 	}
 
-	systemPromptFor(channelId: string): string {
+	async systemPromptFor(channelId: string): Promise<string> {
 		const group = this.memories.read({ scope: "group", ownerId: channelId });
-		return [this.souls.bodyFor(channelId), MEMORY_GUIDANCE, DECISION_GUIDANCE, memoryBlockText("memória do grupo", group, MEMORY_LIMITS.group)]
+		const card = await this.groupCard(channelId);
+		return [
+			this.souls.bodyFor(channelId),
+			MEMORY_GUIDANCE,
+			DECISION_GUIDANCE,
+			memoryBlockText("memória do grupo", group, MEMORY_LIMITS.group),
+			card ? `[cartão do grupo, do serviço de memória]\n${card}` : "",
+		]
 			.filter(Boolean)
 			.join("\n\n");
+	}
+
+	/** Cartao do servico; fora do ar usa o ultimo bom do canal, ou nenhum. */
+	private async groupCard(channelId: string): Promise<string | undefined> {
+		if (!this.groupProfile) return undefined;
+		try {
+			const card = (await this.groupProfile.profile(channelId))?.trim();
+			if (card) this.lastGroupCard.set(channelId, card);
+			else this.lastGroupCard.delete(channelId);
+			return card || undefined;
+		} catch (err) {
+			this.logger?.warn(`cartão do grupo falhou canal=${channelId}: ${errorText(err)}`);
+			return this.lastGroupCard.get(channelId);
+		}
 	}
 
 	async turn(turn: Turn): Promise<TurnParts> {

@@ -99,47 +99,30 @@ describe("compose", () => {
 		app.db.close();
 	});
 
-	it("revisao de memoria chama o modelo do config pelo http injetado e registra a chamada na metrica", async () => {
+	it("sem CHAT_API_KEY nem OPENCODE_API_KEY o bot sobe normalmente e nao ha laco de revisao de memoria", async () => {
+		const discord = fakeDiscord([]);
 		const root = rootWith("sou um bot");
 		const urls: string[] = [];
 		const http = (async (url: string | URL | Request) => {
 			urls.push(String(url));
-			return new Response(
-				JSON.stringify({ choices: [{ message: { content: '{"edits": []}' } }], usage: { prompt_tokens: 50, completion_tokens: 5 } }),
-			);
-		}) as typeof fetch;
+			throw new Error("sem rede no teste");
+		}) as unknown as typeof fetch;
 		const app = compose({
 			dbPath: ":memory:",
 			root,
 			webDir: join(root, "dist"),
 			cwd: "/tmp",
-			env: { CHAT_API_KEY: "k" },
+			env: { DISCORD_TOKEN: "tok", DASHBOARD_PORT: "0" },
 			sessionFactory: fakeSessions,
 			workerFactory: fakeWorkers,
 			http,
+			discordClient: discord.client as never,
 		});
-		app.config.set("chat.base_url", "https://llm.test/v1");
-		app.config.set("chat.model", "modelo-barato");
-		const handler = app.panelHandler();
-		await call(handler, "POST", "/api/chat/sessions/s1/messages", { content: "oi" });
-		await call(handler, "POST", "/api/chat/sessions/s1/messages", { content: "tudo bem?" });
-		expect(await app.review()?.channel("web:s1")).toEqual({ reviewed: true, edits: 0 });
-		expect(urls).toEqual(["https://llm.test/v1/chat/completions"]);
-		const metrics = JSON.parse(await call(handler, "GET", "/api/metrics")) as {
-			models: { operation: string; model: string; source: string; input_tokens: number }[];
-		};
-		expect(metrics.models.find((m) => m.operation === "memory_review")).toMatchObject({
-			model: "modelo-barato",
-			source: "scheduler",
-			input_tokens: 50,
-		});
-		app.db.close();
-	});
-
-	it("sem chave ou sem chat.model nao ha revisao de memoria", () => {
-		const app = build({ CHAT_API_KEY: "k" });
-		expect(app.review()).toBeUndefined();
-		app.db.close();
+		const stop = await app.start();
+		await stop();
+		expect(discord.logins()).toBe(1);
+		expect(urls).toEqual([]);
+		expect(app.log.after(0, 1000).entries.some((l) => l.msg.includes("consolidação"))).toBe(false);
 	});
 
 	it("com BRAIN_URL: o tick manda o historico dos canais ao servico de memoria e search_history busca nele", async () => {
@@ -322,8 +305,8 @@ describe("compose", () => {
 
 	it("config do painel persiste no SQLite", async () => {
 		const app = build();
-		await call(app.panelHandler(), "PUT", "/api/model", { model: "m-x" });
-		expect(app.config.all().chat.model).toBe("m-x");
+		await call(app.panelHandler(), "PUT", "/api/config/discord", { guild_id: "g-x" });
+		expect(app.config.all().discord.guild_id).toBe("g-x");
 		app.db.close();
 	});
 
