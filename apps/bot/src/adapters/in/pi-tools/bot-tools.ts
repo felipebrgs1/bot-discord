@@ -3,8 +3,8 @@
  * caso de uso; erro vira texto (o modelo le e explica ao usuario).
  */
 
-import { Type } from "@earendil-works/pi-ai";
 import { defineTool, type ToolDefinition } from "@earendil-works/pi-coding-agent";
+import { Type } from "typebox";
 import type { AgentMemory } from "@/application/agent-memory.ts";
 import type { Decide } from "@/application/decide.ts";
 import type { DownloadMedia } from "@/application/download-media.ts";

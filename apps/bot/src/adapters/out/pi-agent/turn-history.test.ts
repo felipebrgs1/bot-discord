@@ -2,8 +2,9 @@ import { mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, it } from "bun:test";
-import { fauxAssistantMessage, fauxProvider, fauxToolCall, Type } from "@earendil-works/pi-ai";
+import { fauxAssistantMessage, fauxProvider, fauxToolCall } from "@earendil-works/pi-ai";
 import { createAgentSession, defineTool, ModelRuntime, SessionManager, type ToolDefinition } from "@earendil-works/pi-coding-agent";
+import { Type } from "typebox";
 import { askSession, botResourceLoader, excludedToolsFor } from "./session-pool.ts";
 import { PAST_TOOL_RESULT_MAX, slimPastTurns, withTurnContext } from "./turn-history.ts";
 
