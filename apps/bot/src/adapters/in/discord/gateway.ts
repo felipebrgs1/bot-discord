@@ -25,11 +25,13 @@ import type { OutboxDelivery } from "@/application/outbox-delivery.ts";
 import type { Clock } from "@/application/ports/clock.ts";
 import type { ConfigStore } from "@/application/ports/config-store.ts";
 import type { Logger } from "@/application/ports/logger.ts";
+import type { RecommendGames } from "@/application/recommend-games.ts";
 import type { ReplyToMessage } from "@/application/reply-to-message.ts";
 import type { SearchGames } from "@/application/search-games.ts";
 import type { TextCommands } from "@/application/text-commands.ts";
 import type { GameHit } from "@/domain/game.ts";
 import type { ImageData } from "@/domain/image.ts";
+import { splitMessage } from "@/domain/reply-split.ts";
 import type { BotSettings } from "@/domain/settings.ts";
 import { type ChannelAccess, isAllowedChannel, shouldReply } from "@/domain/trigger.ts";
 import { APURACAO_COMMAND_JSON } from "./apuracao.ts";
@@ -38,6 +40,7 @@ import { CUTUCAR_COMMAND_JSON } from "./cutucar.ts";
 import { GERAR_COMMAND_JSON } from "./gerar.ts";
 import { collectImageUrls, type ImageCarrier, imagesOf, mergeUrls, textFilesOf, valuesOf } from "./attachments.ts";
 import { LISTA_COMMAND_JSON, listaEmbed, MAGNET_BUTTON_PREFIX, magnetRow } from "./lista.ts";
+import { RECOMENDAR_COMMAND_JSON } from "./recomendar.ts";
 import { discordReplyTarget } from "./reply-target.ts";
 
 type GuildMessage = OmitPartialGroupDMChannel<Message<boolean>>;
@@ -103,6 +106,8 @@ export interface GatewayDeps {
 	drawing: GenerateImage;
 	/** Reescreve o pedido do /gerar com o contexto do canal. */
 	prompting: ImagePromptWriter;
+	/** /recomendar: jogos a partir da biblioteca da Steam. */
+	recommending: RecommendGames;
 	outbox: OutboxDelivery;
 	history: MessageLog;
 	logger: Logger;
@@ -149,12 +154,12 @@ export class DiscordGateway {
 
 	/** Slash commands na guild (instantaneo; global demoraria ate 1h). */
 	private async registerCommands(): Promise<void> {
-		const commands = [LISTA_COMMAND_JSON, BAIXAR_COMMAND_JSON, GERAR_COMMAND_JSON, CUTUCAR_COMMAND_JSON, APURACAO_COMMAND_JSON];
+		const commands = [LISTA_COMMAND_JSON, BAIXAR_COMMAND_JSON, GERAR_COMMAND_JSON, RECOMENDAR_COMMAND_JSON, CUTUCAR_COMMAND_JSON, APURACAO_COMMAND_JSON];
 		try {
 			const guildId = this.deps.config.all().discord.guild_id;
 			if (guildId) await (await this.client.guilds.fetch(guildId)).commands.set(commands);
 			else await this.client.application?.commands.set(commands);
-			this.deps.logger.info("slash commands registrados: /lista, /baixar, /gerar, /cutucar, /apuracao");
+			this.deps.logger.info("slash commands registrados: /lista, /baixar, /gerar, /recomendar, /cutucar, /apuracao");
 		} catch (err) {
 			this.deps.logger.error(`slash commands ERRO: ${errorText(err)}`);
 		}
@@ -171,6 +176,7 @@ export class DiscordGateway {
 			lista: this.onLista,
 			baixar: this.onBaixar,
 			gerar: this.onGerar,
+			recomendar: this.onRecomendar,
 			cutucar: this.onCutucar,
 			apuracao: this.onApuracao,
 		}[interaction.commandName];
@@ -279,6 +285,30 @@ export class DiscordGateway {
 				sent = true;
 			});
 			if (!sent) await interaction.editReply("não rolou: o Discord recusou o anexo");
+		} catch (err) {
+			const msg = `não rolou: ${errorText(err)}`;
+			if (interaction.deferred) await interaction.editReply(msg).catch(() => undefined);
+			else await interaction.reply({ content: msg, ephemeral: true }).catch(() => undefined);
+		}
+	}
+
+	/** /recomendar: o texto do sub-agente como resposta; o que passar de uma mensagem vai em follow-ups. */
+	private async onRecomendar(interaction: ChatInputCommandInteraction): Promise<void> {
+		const profileUrl = interaction.options.getString("perfil", true).trim();
+		try {
+			// Steam + modelo levam bem mais que 3s.
+			await interaction.deferReply();
+			this.deps.history.record({
+				channelId: interaction.channelId,
+				authorId: interaction.user.id,
+				authorName: interaction.user.username,
+				messageId: interaction.id,
+				body: `/recomendar ${profileUrl}`,
+			});
+			const text = await this.deps.recommending.run({ channelId: interaction.channelId, authorName: interaction.user.username, profileUrl });
+			const [first, ...rest] = splitMessage(text);
+			await interaction.editReply(first ?? "");
+			for (const chunk of rest) await interaction.followUp(chunk);
 		} catch (err) {
 			const msg = `não rolou: ${errorText(err)}`;
 			if (interaction.deferred) await interaction.editReply(msg).catch(() => undefined);

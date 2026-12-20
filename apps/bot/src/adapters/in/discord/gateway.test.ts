@@ -13,6 +13,7 @@ import type { ChatRequest } from "@/application/ports/chat-agent.ts";
 import type { GameCatalog } from "@/application/ports/game-catalog.ts";
 import type { MediaResult } from "@/application/ports/media-downloader.ts";
 import { ReadTextFiles } from "@/application/read-text-files.ts";
+import { RecommendGames } from "@/application/recommend-games.ts";
 import { ReplyToMessage } from "@/application/reply-to-message.ts";
 import { SearchGames } from "@/application/search-games.ts";
 import { TextCommands } from "@/application/text-commands.ts";
@@ -20,6 +21,7 @@ import { defaultSettings } from "@/domain/settings.ts";
 import { FakeClock } from "@/test-support/fakes/clock.ts";
 import { FakeImageShrinker } from "@/test-support/fakes/image-shrinker.ts";
 import { FakeConfigStore } from "@/test-support/fakes/config-store.ts";
+import { FakeGameLibrary } from "@/test-support/fakes/game-library.ts";
 import { FakeLogger } from "@/test-support/fakes/logger.ts";
 import { FakeMessageStore } from "@/test-support/fakes/message-store.ts";
 import { FakeOutbox } from "@/test-support/fakes/outbox.ts";
@@ -51,6 +53,7 @@ function setup(
 		guild?: string;
 		media?: MediaResult;
 		drawFails?: string;
+		advice?: string;
 		anexo?: { bytes?: number; compressTo?: number; downloadFails?: string; compressFails?: string };
 	} = {},
 ) {
@@ -132,6 +135,11 @@ function setup(
 		systemPromptFor: async () => "",
 		turnText: (turn) => `${turn.authorName} (${turn.messageId}): ${turn.text}`,
 	});
+	const library = new FakeGameLibrary();
+	library.libraries.set("ana", [{ name: "Factorio", minutes: 6000, recentMinutes: 0 }]);
+	const advisors = new FakeSubAgents();
+	advisors.answer = async () => opts.advice ?? "joga Satisfactory";
+	const recommending = new RecommendGames({ library, agents: advisors, logger, instructionsFor: async () => "voz" });
 	const souls = new FakeSoulStore();
 	souls.ensureSeed("padrão");
 	const handlers: Record<string, (...args: unknown[]) => void> = {};
@@ -178,6 +186,7 @@ function setup(
 		fitting,
 		drawing,
 		prompting,
+		recommending,
 		outbox: new OutboxDelivery(outbox, logger),
 		history: new MessageLog(messages, logger),
 		logger,
@@ -192,7 +201,7 @@ function setup(
 		await new Promise((r) => setTimeout(r, 10));
 		await replies.idle();
 	};
-	return { gw, clock, config, asked, turns, texts, messages, outbox, downloads, fitDownloads, fitCompress, prompts, receive, logger, handlers, channelSends, nudged, threads, threadSends };
+	return { gw, clock, config, asked, turns, texts, messages, outbox, downloads, fitDownloads, fitCompress, prompts, advisors, receive, logger, handlers, channelSends, nudged, threads, threadSends };
 }
 
 function message(over: Record<string, unknown> = {}) {
@@ -680,6 +689,48 @@ describe("/gerar", () => {
 		expect(ix.deferReply).not.toHaveBeenCalled();
 		expect(ix.reply.mock.calls[0]?.[0]).toMatchObject({ ephemeral: true });
 		expect(prompts).toEqual([]);
+	});
+});
+
+const recomendar = (perfil: string, over: Record<string, unknown> = {}) =>
+	interaction({ commandName: "recomendar", options: { getString: () => perfil }, ...over });
+
+describe("/recomendar", () => {
+	it("responde com a recomendacao feita a partir da biblioteca do perfil e registra o pedido no historico", async () => {
+		const { gw, advisors, asked, messages } = setup();
+		const ix = recomendar(" https://steamcommunity.com/id/ana/ ");
+		await gw.onInteraction(ix as never);
+		expect(ix.deferReply).toHaveBeenCalledTimes(1);
+		expect(advisors.tasks[0]?.text).toContain("ana pediu recomendação de jogos para o perfil ana.");
+		expect(advisors.tasks[0]?.text).toContain("- Factorio: 100 h");
+		expect(ix.editReply.mock.calls.map((c) => c[0])).toEqual(["joga Satisfactory"]);
+		expect(ix.followUp).not.toHaveBeenCalled();
+		expect(asked).toEqual([]);
+		expect(messages.messages.map((m) => m.body)).toEqual(["/recomendar https://steamcommunity.com/id/ana/"]);
+	});
+
+	it("recomendacao maior que uma mensagem do Discord segue em follow-ups", async () => {
+		const { gw } = setup({ advice: `${"a".repeat(1990)}\n${"b".repeat(50)}` });
+		const ix = recomendar("https://steamcommunity.com/id/ana/");
+		await gw.onInteraction(ix as never);
+		expect(ix.editReply.mock.calls.map((c) => c[0])).toEqual(["a".repeat(1990)]);
+		expect(ix.followUp.mock.calls.map((c) => c[0])).toEqual(["b".repeat(50)]);
+	});
+
+	it("perfil que nao existe edita com o motivo", async () => {
+		const { gw } = setup();
+		const ix = recomendar("https://steamcommunity.com/id/ninguem/");
+		await gw.onInteraction(ix as never);
+		expect(ix.editReply.mock.calls[0]?.[0]).toBe("erro: não achei esse perfil na Steam");
+	});
+
+	it("canal fora da allowlist recebe efemero sem consultar a Steam", async () => {
+		const { gw, advisors } = setup();
+		const ix = recomendar("https://steamcommunity.com/id/ana/", { channelId: "c9" });
+		await gw.onInteraction(ix as never);
+		expect(ix.deferReply).not.toHaveBeenCalled();
+		expect(ix.reply.mock.calls[0]?.[0]).toMatchObject({ ephemeral: true });
+		expect(advisors.tasks).toEqual([]);
 	});
 });
 

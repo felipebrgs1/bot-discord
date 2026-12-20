@@ -100,7 +100,7 @@ Onde testar cada camada:
 
 **Teste de contrato:** porta de saida com estado (stores, outbox, fetcher) tem uma suite em `src/application/ports/<porta>.contract.ts` que recebe uma fabrica. A mesma suite roda contra o fake e contra o adapter real. Assim o fake nao mente.
 
-**Adapter de rede:** nunca rede real. O adapter recebe `fetch` injetado (`HttpPageFetcher`, `TavilySearch`, `FirecrawlSearch`, `OpenRouterImageGenerator`, `TypeSafeJudge`, `TseElectionResults`, `BrainClient`) ou a porta `PageFetcher` (`SkidrowCatalog`), e o teste usa `FakePageFetcher` com rotas por regex. Processo externo (yt-dlp) e testado com binario falso em pasta temporaria.
+**Adapter de rede:** nunca rede real. O adapter recebe `fetch` injetado (`HttpPageFetcher`, `TavilySearch`, `FirecrawlSearch`, `OpenRouterImageGenerator`, `TypeSafeJudge`, `TseElectionResults`, `SteamGameLibrary`, `BrainClient`) ou a porta `PageFetcher` (`SkidrowCatalog`), e o teste usa `FakePageFetcher` com rotas por regex. Processo externo (yt-dlp) e testado com binario falso em pasta temporaria.
 
 **Sessao do pi:** o que vai ao modelo e testado com a sessao real do SDK e o provedor falso dele (`fauxProvider`, ver `adapters/out/pi-agent/turn-history.test.ts`). Stub de `AgentSession` nao prova nada sobre o historico: a sessao monta o contexto a partir do `SessionManager`, e reescrever `agent.state.messages` nao tem efeito. Para mudar o que e reenviado, usar o evento `context` (extensao inline).
 
@@ -125,20 +125,22 @@ src/
                    memory (blocos com teto, edicao, turno), soul, game, media-policy,
                    html-text, http-url, image, media-quality (teto de anexo, video, nome seguro), message, turn, swarm,
                    idle-nudge (cutucao de canal parado), verdict (escolha, sim ou nao),
-                   text-file (anexo de texto), election (apuracao de presidente)
+                   text-file (anexo de texto), election (apuracao de presidente),
+                   steam (link de perfil e resumo da biblioteca do /recomendar)
   application/
     ports/         interfaces das portas de saida + suites de contrato
     *.ts           casos de uso: ReplyToMessage, TextCommands, Persona, MessageLog,
                    AgentMemory, Recall, AboutMember, FeedMemory, ExportBlocks, WebResearch, SearchGames, DownloadMedia,
                    FitAttachment, DownloadImages, ReadTextFiles, GenerateImage, ImagePromptWriter, OutboxDelivery, WebChat, Swarm, Panel,
-                   IdleNudge, NudgeControl, Decide, ElectionWatch, ElectionControl
+                   IdleNudge, NudgeControl, Decide, ElectionWatch, ElectionControl, RecommendGames
   adapters/
-    in/            discord (gateway, anexos, /lista, /baixar, /gerar, /cutucar, /apuracao, ReplyTarget), http-panel,
+    in/            discord (gateway, anexos, /lista, /baixar, /gerar, /recomendar, /cutucar, /apuracao, ReplyTarget), http-panel,
                    pi-tools (tools do agente), scheduler (laco de tick)
     out/           sqlite, pi-agent, web (fetcher e file-downloader, guarda SSRF, busca Tavily/Firecrawl, Skidrow),
                    ffmpeg (compressor de video),
                    brain (servico de memoria), codex (GPT Image pela assinatura),
-                   openrouter (imagem do /gerar), typesafe (decisao do choose/yes_or_no), tse (resultado da eleicao), ytdlp,
+                   openrouter (imagem do /gerar), typesafe (decisao do choose/yes_or_no), tse (resultado da eleicao),
+                   steam (biblioteca de jogos do /recomendar), ytdlp,
                    fs (outbox), log, clock
   main/            compose.ts (composition root) e run.ts (le .env e sobe)
   test-support/    fakes das portas + teste de arquitetura
@@ -169,7 +171,7 @@ main -> adapters -> application -> domain
 - Turno do agente em duas partes (`ChatRequest`): `text` fica na conversa (quem fala e o que disse); `context` vale so naquele turno (memoria de quem fala, conversa recente) e o adapter nao o reenvia nos seguintes.
 - O pi e um adapter como outro qualquer: `adapters/out/pi-agent` implementa `ChatAgent`, `ChatSessions` e `SubAgents` (sessoes efemeras do `/swarm`); `adapters/in/pi-tools` expoe casos de uso como tools do agente (`defineTool`).
 
-Portas de saida: `ChatAgent`, `ChatSessions`, `Clock`, `ConfigStore`, `ElectionResults`, `EpisodeSearch`, `FileDownloader`, `GameCatalog`, `GroupProfile`, `HistorySearch`, `HostGuard`, `ImageGenerator`, `Judge`, `LegacyFactImport`, `LogFeed`, `Logger`, `MediaCompressor`, `MediaDownloader`, `MemberKnowledge`, `MemoryAdmin`, `MemoryStore`, `MessageFeed`, `MessageStore`, `MetricsQuery`, `MetricsSink`, `Outbox`, `PageFetcher`, `SoulStore`, `SubAgents`, `TurnContext`, `WebSearch`.
+Portas de saida: `ChatAgent`, `ChatSessions`, `Clock`, `ConfigStore`, `ElectionResults`, `EpisodeSearch`, `FileDownloader`, `GameCatalog`, `GameLibrary`, `GroupProfile`, `HistorySearch`, `HostGuard`, `ImageGenerator`, `Judge`, `LegacyFactImport`, `LogFeed`, `Logger`, `MediaCompressor`, `MediaDownloader`, `MemberKnowledge`, `MemoryAdmin`, `MemoryStore`, `MessageFeed`, `MessageStore`, `MetricsQuery`, `MetricsSink`, `Outbox`, `PageFetcher`, `SoulStore`, `SubAgents`, `TurnContext`, `WebSearch`.
 
 ### Nova porta ou adapter (roteiro)
 

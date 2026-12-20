@@ -471,6 +471,39 @@ describe("compose", () => {
 		app.db.close();
 	});
 
+	it("/recomendar le a biblioteca na Steam com a STEAM_API_KEY e pede a recomendacao a um worker sem tools", async () => {
+		const root = rootWith("sou um bot");
+		const urls: string[] = [];
+		const http = (async (url: string | URL | Request) => {
+			urls.push(String(url));
+			return new Response(JSON.stringify({ response: { game_count: 1, games: [{ name: "Factorio", playtime_forever: 6000 }] } }));
+		}) as typeof fetch;
+		const app = compose({
+			dbPath: ":memory:",
+			root,
+			webDir: join(root, "dist"),
+			cwd: "/tmp",
+			env: { STEAM_API_KEY: "st-k" },
+			sessionFactory: fakeSessions,
+			workerFactory: fakeWorkers,
+			http,
+		});
+		workerCalls.length = 0;
+		const text = await app.recommending.run({ channelId: "c1", authorName: "ana", profileUrl: "https://steamcommunity.com/profiles/76561198086288456" });
+		expect(text).toBe('{"tasks": ["A", "B"]}');
+		expect(urls).toEqual([expect.stringContaining("api.steampowered.com/IPlayerService/GetOwnedGames/v1/?key=st-k&steamid=76561198086288456")]);
+		expect(workerCalls).toEqual([[expect.stringContaining("- Factorio: 100 h"), false]]);
+		app.db.close();
+	});
+
+	it("/recomendar sem STEAM_API_KEY avisa qual variavel falta", async () => {
+		const app = build();
+		expect(await app.recommending.run({ channelId: "c1", authorName: "ana", profileUrl: "https://steamcommunity.com/id/ana" })).toBe(
+			"erro: Steam não configurada (STEAM_API_KEY)",
+		);
+		app.db.close();
+	});
+
 	it("choose sem TYPESAFE_API_KEY avisa qual variavel falta", async () => {
 		const app = build();
 		const tool = app.tools("c1").find((t) => t.name === "choose");

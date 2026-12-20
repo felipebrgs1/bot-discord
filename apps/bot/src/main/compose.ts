@@ -25,6 +25,7 @@ import { SqliteMemoryStore } from "@/adapters/out/sqlite/memory-store.ts";
 import { SqliteMessageStore } from "@/adapters/out/sqlite/message-store.ts";
 import { SqliteMetrics } from "@/adapters/out/sqlite/metrics.ts";
 import { SqliteSoulStore } from "@/adapters/out/sqlite/soul-store.ts";
+import { SteamGameLibrary } from "@/adapters/out/steam/steam-game-library.ts";
 import { FfmpegCompressor } from "@/adapters/out/ffmpeg/ffmpeg-compressor.ts";
 import { HttpFileDownloader } from "@/adapters/out/web/file-downloader.ts";
 import { FirecrawlSearch } from "@/adapters/out/web/firecrawl-search.ts";
@@ -56,6 +57,7 @@ import { Persona } from "@/application/persona.ts";
 import type { WebSearch } from "@/application/ports/web-search.ts";
 import { ReadTextFiles } from "@/application/read-text-files.ts";
 import { Recall } from "@/application/recall.ts";
+import { RecommendGames } from "@/application/recommend-games.ts";
 import { ReplyToMessage } from "@/application/reply-to-message.ts";
 import { SearchGames } from "@/application/search-games.ts";
 import { Swarm } from "@/application/swarm.ts";
@@ -183,6 +185,13 @@ export function compose(opts: ComposeOptions) {
 		systemPromptFor: (channelId) => persona.systemPromptFor(channelId),
 		turnText: (turn) => persona.turnText(turn),
 	});
+	// /recomendar: biblioteca pela Steam Web API; sem chave o comando avisa o que falta.
+	const recommending = new RecommendGames({
+		library: env("STEAM_API_KEY") ? new SteamGameLibrary({ apiKey: env("STEAM_API_KEY"), http }) : undefined,
+		agents: subAgents,
+		logger: log,
+		instructionsFor: async (channelId) => [personality(), await persona.systemPromptFor(channelId)].filter(Boolean).join("\n\n"),
+	});
 	const replies = new ReplyToMessage({
 		agent,
 		clock: systemClock,
@@ -229,6 +238,7 @@ export function compose(opts: ComposeOptions) {
 		fitting,
 		drawing,
 		prompting,
+		recommending,
 		outbox: new OutboxDelivery(outbox, log),
 		history: new MessageLog(messages, log),
 		logger: log,
@@ -276,6 +286,7 @@ export function compose(opts: ComposeOptions) {
 		tools: (conversationId: string) => botTools(tools, conversationId),
 		drawing,
 		prompting,
+		recommending,
 		nudge,
 		election,
 		memoryFeed,
