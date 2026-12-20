@@ -224,6 +224,14 @@ docker compose up -d --build                     # na raiz: sobe a memoria (db +
 
 - Script ad-hoc: arquivo temporario, rodar, apagar.
 
+## Deploy
+
+GitOps: push no `main` e o deploy. O workflow roda check e test, publica as imagens e avanca o branch `deploy`; o Argo CD no k3s da VPS aplica `deploy/chart`. Detalhes, segredos e operacao em `deploy/README.md`.
+
+- Mudanca de infra (recursos, variaveis nao secretas, volumes) e mudanca em `deploy/chart`, nunca `kubectl` a mao: o Argo desfaz.
+- Variavel nova no bot ou no brain: `.env.example`, e se o pod precisar dela, o Secret do servidor (ver `deploy/README.md`).
+- `compose.yaml` e so para desenvolvimento local da memoria.
+
 ## Dependencias
 
 - Versoes exatas. `@earendil-works/pi-ai` e `@earendil-works/pi-coding-agent` sempre na mesma versao.

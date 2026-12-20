@@ -1,4 +1,5 @@
 # Memoria do elmatadore (apps/brain): Postgres com pgvector e o servico Python.
+# Desenvolvimento local; em producao a memoria roda no cluster (deploy/chart).
 # Le o .env da raiz. Subir: `docker compose up -d --build`.
 name: elmatadore
 
