@@ -31,6 +31,9 @@ spec:
         app.kubernetes.io/name: brain
     spec:
       automountServiceAccountToken: false
+      # Sem as variaveis de Service do Kubernetes: BRAIN_PORT=tcp://... (do Service `brain`)
+      # colide com o prefixo BRAIN_ das configuracoes do servico.
+      enableServiceLinks: false
       securityContext:
         runAsNonRoot: true
         runAsUser: 1001

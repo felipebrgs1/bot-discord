@@ -35,6 +35,8 @@ spec:
     spec:
       # O bot nao fala com a API do Kubernetes.
       automountServiceAccountToken: false
+      # Sem as variaveis de Service do Kubernetes (BRAIN_PORT, DB_PORT...): o bot le BRAIN_* do ambiente.
+      enableServiceLinks: false
       securityContext:
         runAsNonRoot: true
         runAsUser: 1000
