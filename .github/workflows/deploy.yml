@@ -1,11 +1,14 @@
-# Deploy por push: todo commit no main passa por check e test e, se passar, vai
-# para a VPS. O repositorio e publico, entao:
-# - so `push` no main e disparo manual; nunca `pull_request_target`, nunca runner
-#   self-hosted (os dois dariam os secrets a codigo de terceiros);
-# - actions de terceiros fixadas por SHA;
-# - host, usuario e chave ficam no environment `production`, que so aceita o main;
-# - a chave SSH so consegue rodar deploy/remote.sh no servidor (command= no
-#   authorized_keys), e o log do deploy nao traz log do bot.
+# GitOps: o cluster (k3s na VPS) e mantido pelo Argo CD, que segue o branch
+# `deploy`. Este workflow nunca fala com o servidor; ele so decide o que o Argo
+# pode ver:
+#   1. verify:  check e test;
+#   2. images:  publica as imagens do bot e do brain no GHCR com a tag do commit;
+#   3. promote: avanca o branch `deploy` ate o commit (fast-forward, sem force).
+# O Argo percebe o branch novo e aplica deploy/chart com aquelas imagens.
+#
+# O repositorio e publico, entao: so `push` no main e disparo manual (nunca
+# `pull_request_target`, nunca runner self-hosted), actions de terceiros fixadas
+# por SHA e permissoes de escrita so nos jobs que precisam.
 name: deploy
 
 on:
@@ -38,25 +41,55 @@ jobs:
       - run: bun run check
       - run: bun run test
 
-  deploy:
+  images:
     needs: verify
     if: github.ref == 'refs/heads/main'
-    runs-on: ubuntu-latest
-    timeout-minutes: 20
-    environment: production
+    # Runner arm64: a VPS e aarch64, entao a imagem e construida nativa, sem emulacao.
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 30
+    permissions:
+      contents: read
+      packages: write
     steps:
-      - name: Deploy na VPS
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - name: Login no GHCR
         env:
-          DEPLOY_HOST: ${{ secrets.DEPLOY_HOST }}
-          DEPLOY_USER: ${{ secrets.DEPLOY_USER }}
-          DEPLOY_KEY: ${{ secrets.DEPLOY_KEY }}
-          DEPLOY_KNOWN_HOSTS: ${{ secrets.DEPLOY_KNOWN_HOSTS }}
-          SHA: ${{ github.sha }}
+          GH_TOKEN: ${{ github.token }}
+        run: echo "$GH_TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
+      - name: Build e push
+        env:
+          REGISTRY: ghcr.io/${{ github.repository }}
+          SOURCE: https://github.com/${{ github.repository }}
         run: |
-          install -m 700 -d ~/.ssh
-          printf '%s\n' "$DEPLOY_KEY" > ~/.ssh/deploy
-          chmod 600 ~/.ssh/deploy
-          printf '%s\n' "$DEPLOY_KNOWN_HOSTS" > ~/.ssh/known_hosts
-          # A chave esta presa ao deploy/remote.sh; o SHA e o unico dado enviado.
-          ssh -i ~/.ssh/deploy -o IdentitiesOnly=yes -o StrictHostKeyChecking=yes -o BatchMode=yes \
-            "$DEPLOY_USER@$DEPLOY_HOST" "$SHA"
+          # A imagem do commit anterior serve de cache de camadas (some se nao existir).
+          build() {
+            local name="$1"; shift
+            docker pull -q "$REGISTRY/$name:cache" || true
+            docker build "$@" \
+              --build-arg BUILDKIT_INLINE_CACHE=1 --cache-from "$REGISTRY/$name:cache" \
+              --label "org.opencontainers.image.source=$SOURCE" \
+              --label "org.opencontainers.image.revision=$GITHUB_SHA" \
+              -t "$REGISTRY/$name:$GITHUB_SHA" -t "$REGISTRY/$name:cache"
+            docker push -q "$REGISTRY/$name:$GITHUB_SHA"
+            docker push -q "$REGISTRY/$name:cache"
+          }
+          build bot -f apps/bot/Dockerfile .
+          build brain apps/brain
+
+  promote:
+    needs: images
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: write
+    steps:
+      - name: Avanca o branch deploy
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          # PATCH sem force so aceita fast-forward; o POST cria o branch na primeira vez.
+          gh api -X PATCH "repos/$GITHUB_REPOSITORY/git/refs/heads/deploy" -f sha="$GITHUB_SHA" --silent \
+            || gh api -X POST "repos/$GITHUB_REPOSITORY/git/refs" -f ref=refs/heads/deploy -f sha="$GITHUB_SHA" --silent
+          echo "deploy -> $GITHUB_SHA"

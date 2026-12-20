@@ -1,0 +1,69 @@
+# Bot do Discord: uma replica so (um token = uma conexao no gateway; SQLite num volume RWO).
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: bot-data
+  annotations:
+    # Dados: nem o Helm nem o Argo apagam este volume, mesmo que ele saia do chart.
+    helm.sh/resource-policy: keep
+    argocd.argoproj.io/sync-options: Prune=false
+spec:
+  accessModes: [ReadWriteOnce]
+  resources:
+    requests:
+      storage: {{ .Values.bot.storage }}
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: bot
+  labels:
+    app.kubernetes.io/name: bot
+spec:
+  replicas: 1
+  # Recreate: o pod antigo sai antes do novo entrar. Dois bots com o mesmo token
+  # responderiam em dobro e disputariam o arquivo do SQLite.
+  strategy:
+    type: Recreate
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: bot
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: bot
+    spec:
+      # O bot nao fala com a API do Kubernetes.
+      automountServiceAccountToken: false
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 1000
+        runAsGroup: 1000
+        fsGroup: 1000
+      # Mesmo prazo da unit antiga (TimeoutStopSec=20) com folga.
+      terminationGracePeriodSeconds: 30
+      containers:
+        - name: bot
+          image: "{{ .Values.image.registry }}/bot:{{ .Values.image.tag }}"
+          envFrom:
+            - secretRef:
+                name: {{ .Values.envSecret }}
+          env:
+            # Vencem o que vier do Secret: no cluster a memoria e o Service `brain`.
+            - name: BRAIN_URL
+              value: http://brain:8000
+            - name: YTDLP_BIN
+              value: /usr/local/bin/yt-dlp
+          volumeMounts:
+            - name: data
+              mountPath: /data
+          resources:
+            {{- toYaml .Values.bot.resources | nindent 12 }}
+          securityContext:
+            allowPrivilegeEscalation: false
+            capabilities:
+              drop: [ALL]
+      volumes:
+        - name: data
+          persistentVolumeClaim:
+            claimName: bot-data

@@ -1,0 +1,31 @@
+# Application do Argo CD: o cluster segue o branch `deploy` deste repositorio.
+# O CI (.github/workflows/deploy.yml) so move `deploy` para um commit depois que
+# check e test passaram e as imagens daquele commit foram publicadas.
+#
+# Aplicar uma vez (e de novo se este arquivo mudar): kubectl apply -f deploy/argocd/application.yaml
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: elmatadore
+  namespace: argocd
+spec:
+  project: default
+  source:
+    repoURL: https://github.com/felipebrgs1/bot-discord.git
+    targetRevision: deploy
+    path: deploy/chart
+    helm:
+      parameters:
+        # Imagens do mesmo commit dos manifestos.
+        - name: image.tag
+          value: $ARGOCD_APP_REVISION
+  destination:
+    server: https://kubernetes.default.svc
+    namespace: elmatadore
+  syncPolicy:
+    automated:
+      # prune: o que sai do git sai do cluster. selfHeal: mudanca feita a mao no cluster e desfeita.
+      prune: true
+      selfHeal: true
+    syncOptions:
+      - CreateNamespace=true

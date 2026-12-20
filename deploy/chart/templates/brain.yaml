@@ -1,0 +1,84 @@
+# Servico de memoria (apps/brain): API HTTP + workers de aprendizado e perfis no mesmo processo.
+apiVersion: v1
+kind: Service
+metadata:
+  name: brain
+spec:
+  selector:
+    app.kubernetes.io/name: brain
+  ports:
+    - name: http
+      port: 8000
+      targetPort: http
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: brain
+  labels:
+    app.kubernetes.io/name: brain
+spec:
+  replicas: 1
+  # Um worker de aprendizado por vez: o antigo sai antes do novo entrar.
+  strategy:
+    type: Recreate
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: brain
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: brain
+    spec:
+      automountServiceAccountToken: false
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 1001
+        runAsGroup: 1001
+      initContainers:
+        # O servico roda as migracoes ao subir: espera o Postgres aceitar conexao.
+        - name: wait-db
+          image: {{ .Values.db.image }}
+          command: ["sh", "-c", "until pg_isready -h db -U brain -d brain; do sleep 2; done"]
+          securityContext:
+            allowPrivilegeEscalation: false
+            capabilities:
+              drop: [ALL]
+      containers:
+        - name: brain
+          image: "{{ .Values.image.registry }}/brain:{{ .Values.image.tag }}"
+          ports:
+            - name: http
+              containerPort: 8000
+          env:
+            - name: BRAIN_DB_PASSWORD
+              valueFrom:
+                secretKeyRef: { name: {{ .Values.envSecret }}, key: BRAIN_DB_PASSWORD }
+            - name: BRAIN_DATABASE_URL
+              value: postgresql+asyncpg://brain:$(BRAIN_DB_PASSWORD)@db:5432/brain
+            - name: BRAIN_API_KEY
+              valueFrom:
+                secretKeyRef: { name: {{ .Values.envSecret }}, key: BRAIN_API_KEY }
+            - name: BRAIN_EMBEDDINGS_API_KEY
+              valueFrom:
+                secretKeyRef: { name: {{ .Values.envSecret }}, key: OPENROUTER_API_KEY }
+            - name: BRAIN_EMBEDDINGS_MODEL
+              value: {{ .Values.brain.embeddingsModel | quote }}
+            - name: BRAIN_EMBEDDINGS_DIMENSIONS
+              value: {{ .Values.brain.embeddingsDimensions | quote }}
+            - name: BRAIN_CHAT_MODEL
+              value: {{ .Values.brain.chatModel | quote }}
+          readinessProbe:
+            httpGet: { path: /healthz, port: http }
+            periodSeconds: 5
+          livenessProbe:
+            httpGet: { path: /healthz, port: http }
+            initialDelaySeconds: 30
+            periodSeconds: 20
+            failureThreshold: 5
+          resources:
+            {{- toYaml .Values.brain.resources | nindent 12 }}
+          securityContext:
+            allowPrivilegeEscalation: false
+            capabilities:
+              drop: [ALL]

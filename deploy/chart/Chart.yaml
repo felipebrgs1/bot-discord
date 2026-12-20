@@ -1,0 +1,5 @@
+apiVersion: v2
+name: elmatadore
+description: Bot do Discord (apps/bot) e servico de memoria (apps/brain + Postgres com pgvector)
+type: application
+version: 0.1.0
