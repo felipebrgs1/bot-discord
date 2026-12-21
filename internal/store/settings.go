@@ -21,6 +21,10 @@ type Settings struct {
 		ReplyCooldownMS int `json:"reply_cooldown_ms"`
 	} `json:"bot"`
 	Nudge Nudge `json:"nudge"`
+	News  struct {
+		// LastDay é o último dia (AAAA-MM-DD) em que as notícias saíram.
+		LastDay string `json:"last_day"`
+	} `json:"news"`
 }
 
 // Nudge configura o cutucão de canal parado; as horas são no fuso TimeZone.

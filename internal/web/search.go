@@ -18,7 +18,9 @@ const searchTimeout = 30 * time.Second
 type Search struct {
 	TavilyKey, FirecrawlKey string
 
-	tavilyURL, firecrawlURL string
+	// FirecrawlURL só muda em teste.
+	FirecrawlURL string
+	tavilyURL    string
 }
 
 type result struct {
@@ -88,7 +90,7 @@ func (s *Search) firecrawl(ctx context.Context, query string, limit int) (string
 			News []result `json:"news"`
 		} `json:"data"`
 	}
-	err := postJSON(ctx, "firecrawl", cmp.Or(s.firecrawlURL, "https://api.firecrawl.dev")+"/v2/search", s.FirecrawlKey, map[string]any{
+	err := postJSON(ctx, "firecrawl", s.firecrawlSearch(), s.FirecrawlKey, map[string]any{
 		"query": query, "limit": limit, "sources": []string{"web", "news"}, "country": "BR",
 	}, &out)
 	if err != nil {
@@ -102,6 +104,32 @@ func (s *Search) firecrawl(ctx context.Context, query string, limit int) (string
 		sections = append(sections, "Web:", format(out.Data.Web, limit))
 	}
 	return strings.Join(sections, "\n"), nil
+}
+
+func (s *Search) firecrawlSearch() string {
+	return cmp.Or(s.FirecrawlURL, "https://api.firecrawl.dev") + "/v2/search"
+}
+
+type NewsItem struct{ Title, URL, Excerpt, Date string }
+
+// News traz as notícias das últimas 24 horas, pelo Firecrawl, da mais nova para a mais velha.
+func (s *Search) News(ctx context.Context, query string, limit int) ([]NewsItem, error) {
+	if s.FirecrawlKey == "" {
+		return nil, errors.New("FIRECRAWL_API_KEY não definido")
+	}
+	var out struct {
+		Data struct {
+			News []result `json:"news"`
+		} `json:"data"`
+	}
+	err := postJSON(ctx, "firecrawl", s.firecrawlSearch(), s.FirecrawlKey, map[string]any{
+		"query": query, "limit": limit, "sources": []string{"news"}, "tbs": "sbd:1,qdr:d", "country": "BR",
+	}, &out)
+	var items []NewsItem
+	for _, r := range out.Data.News {
+		items = append(items, NewsItem{Title: r.Title, URL: r.URL, Excerpt: r.Snippet, Date: r.Date})
+	}
+	return items, err
 }
 
 func format(results []result, limit int) string {

@@ -27,6 +27,10 @@ web:
 vps:
   host: ubuntu@10.0.0.1
   key_dir: /chaves
+news:
+  hour: 9
+  time_zone: America/Sao_Paulo
+  queries: [jogos]
 personality_path: voz.md
 ytdlp_bin: /bin/yt-dlp
 `
@@ -63,6 +67,7 @@ func TestLoad(t *testing.T) {
 	want.Models.Chat, want.Models.ChatEffort, want.Models.Image = "a/b", "low", "desenho"
 	want.Memory.EmbedModel, want.Memory.EmbedDims, want.Memory.ChatModel = "vetor", 8, "resumo"
 	want.Web.AllowPrivate = true
+	want.News.Hour, want.News.TimeZone, want.News.Queries = 9, "America/Sao_Paulo", []string{"jogos"}
 	want.VPS.Host, want.VPS.KeyDir = "ubuntu@10.0.0.1", "/chaves"
 	if !reflect.DeepEqual(c, want) {
 		t.Errorf("veio %+v\nquero %+v", c, want)
@@ -76,6 +81,8 @@ func TestLoadRejects(t *testing.T) {
 		"modelo ausente":     {"  chat: a/b\n", "", "models.chat"},
 		"esforço ausente":    {"  chat_effort: low\n", "", "models.chat_effort"},
 		"dimensão ausente":   {"  embed_dims: 8\n", "", "memory.embed_dims"},
+		"hora inválida":      {"hour: 9", "hour: 24", "news.hour"},
+		"fuso inválido":      {"America/Sao_Paulo", "Marte/Base", "news.time_zone"},
 		"vps sem chave":      {"  key_dir: /chaves\n", "", "vps.key_dir"},
 		"dimensão inválida":  {"embed_dims: 8", "embed_dims: x", "line 12"},
 	} {

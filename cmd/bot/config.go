@@ -3,6 +3,7 @@ package main
 import (
 	"fmt"
 	"os"
+	"time"
 
 	"go.yaml.in/yaml/v4"
 )
@@ -28,6 +29,11 @@ type config struct {
 	Web struct {
 		AllowPrivate bool `yaml:"allow_private"`
 	} `yaml:"web"`
+	News struct {
+		Hour     int      `yaml:"hour"`
+		TimeZone string   `yaml:"time_zone"`
+		Queries  []string `yaml:"queries"`
+	} `yaml:"news"`
 	VPS struct {
 		Host   string `yaml:"host"`
 		KeyDir string `yaml:"key_dir"`
@@ -72,6 +78,12 @@ func load(path string, getenv func(string) string) (config, error) {
 	}
 	if c.Memory.EmbedDims < 1 {
 		return c, fmt.Errorf("%s: memory.embed_dims deve ser maior que zero", path)
+	}
+	if c.News.Hour < 0 || c.News.Hour > 23 {
+		return c, fmt.Errorf("%s: news.hour vai de 0 a 23", path)
+	}
+	if _, err := time.LoadLocation(c.News.TimeZone); err != nil {
+		return c, fmt.Errorf("%s: news.time_zone: %w", path, err)
 	}
 	if c.VPS.Host != "" && c.VPS.KeyDir == "" {
 		return c, fmt.Errorf("%s: falta vps.key_dir", path)

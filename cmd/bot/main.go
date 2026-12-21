@@ -111,6 +111,7 @@ func serve(ctx context.Context, c config) error {
 		PersonalityPath: c.PersonalityPath,
 		VPSHost:         c.VPS.Host, VPSKeyDir: c.VPS.KeyDir,
 		GuildID: c.Discord.GuildID, ChannelIDs: c.Discord.ChannelIDs, AdminIDs: c.Discord.AdminIDs,
+		News: bot.News(c.News),
 	}
 	deps.Media = media.New(filepath.Join(os.TempDir(), "elmatadore-outbox"), fetch)
 	deps.Media.YtDlp = c.YtDlpBin
@@ -139,6 +140,7 @@ func serve(ctx context.Context, c config) error {
 		return fmt.Errorf("Discord: %w", err)
 	}
 	background.Go(func() { b.RunNudges(ctx) })
+	background.Go(func() { b.RunNews(ctx) })
 	background.Go(func() { mem.Run(ctx) })
 	slog.Info("bot no ar", "modelo", c.Models.Chat)
 

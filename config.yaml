@@ -27,6 +27,15 @@ web:
   # true libera endereços privados nas ferramentas web. Só para teste local.
   allow_private: false
 
+# Notícias de jogos, uma vez por dia, nos canais do bot. Cada busca traz as últimas 24 horas
+# e gasta 2 créditos do Firecrawl. queries vazio desliga. O admin pede na hora com !noticias.
+news:
+  hour: 9
+  time_zone: America/Sao_Paulo
+  queries:
+    - notícias de jogos lançamentos PC PlayStation Xbox Nintendo
+    - video game news announcement release
+
 # Tool vps: o admin manda no servidor por SSH, com root. host vazio desliga.
 vps:
   host: ubuntu@10.42.0.1 # o servidor visto de dentro do cluster (ponte cni0)

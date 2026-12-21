@@ -79,6 +79,7 @@ type Deps struct {
 	// GuildID, ChannelIDs e AdminIDs, quando preenchidos, valem mais que os do banco.
 	GuildID              string
 	ChannelIDs, AdminIDs []string
+	News                 News
 	// Say manda uma mensagem num canal, sem ser resposta a ninguém.
 	Say func(channelID, text string) error
 }
@@ -94,6 +95,8 @@ type Bot struct {
 	nudged    map[string]string  // canal → última fala humana já cutucada
 	lastCards map[string]string  // canal → último cartão do grupo que veio
 	turns     map[string]Message // canal → mensagem que está sendo respondida
+	newsDay   string             // último dia com notícia; só o laço de RunNews usa
+	newsNext  time.Time          // antes disso não tenta de novo
 	lastVoice string             // última personalidade lida
 }
 

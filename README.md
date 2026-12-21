@@ -9,6 +9,7 @@ na web, baixa vídeo e gera imagem. Um binário só; regras de trabalho em `AGEN
 - Lembra: blocos explícitos do grupo e de cada pessoa (tool `memory`) e fatos e cartões aprendidos da conversa.
 - Acha conversa antiga por significado ou por palavra.
 - Puxa assunto em canal parado.
+- Manda notícias de jogos todo dia às 9h (`news` no `config.yaml`).
 - Usa os emotes do servidor, reage a mensagens e cria emotes e stickers a partir de imagem. Remover e renomear é só do admin.
 
 | Comando | O que faz |
@@ -18,7 +19,7 @@ na web, baixa vídeo e gera imagem. Um binário só; regras de trabalho em `AGEN
 | `/gerar` | Gera uma imagem |
 | `/recomendar` | Indica jogos a partir de um perfil da Steam |
 | `/cutucar` | Liga, desliga e ajusta o puxa-assunto (admin) |
-| `!cutucar`, `!soul [nome]`, `!souls` | Puxa assunto agora; troca ou lista as mentes do bot (admin) |
+| `!cutucar`, `!noticias`, `!soul [nome]`, `!souls` | Puxa assunto agora; manda as notícias agora; troca ou lista as mentes do bot (admin) |
 
 ## Rodar
 

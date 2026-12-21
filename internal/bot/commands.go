@@ -11,7 +11,7 @@ import (
 	"github.com/felipebrgs1/bot-discord/internal/text"
 )
 
-// Command trata os comandos de texto: !lista, !cutucar, !soul e !souls. handled
+// Command trata os comandos de texto: !lista, !cutucar, !noticias, !soul e !souls. handled
 // é false quando a mensagem não é comando; resposta vazia não precisa de envio.
 func (b *Bot) Command(ctx context.Context, channelID, authorID, message string) (answer string, handled bool) {
 	command, rest, _ := strings.Cut(text.OneLine(message), " ")
@@ -29,6 +29,11 @@ func (b *Bot) Command(ctx context.Context, channelID, authorID, message string) 
 			return "só o dono cutuca o canal.", true
 		}
 		err = b.forceNudge(ctx, channelID)
+	case "!noticias":
+		if !b.isAdmin(authorID) {
+			return "só o dono pede as notícias.", true
+		}
+		_, err = b.sendNews(ctx, []string{channelID})
 	case "!soul", "!souls":
 		if !b.isAdmin(authorID) {
 			return "só o dono troca a mente do bot.", true

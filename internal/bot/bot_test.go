@@ -642,7 +642,7 @@ func TestCommands(t *testing.T) {
 	for _, c := range [][3]string{
 		{"ana", "!lista", "uso: /lista nome do jogo (ex.: /lista the sims)"},
 		{"ana", "!outra", "não é comando"}, {"ana", "/listagem x", "não é comando"},
-		{"ana", "!cutucar", "só o dono cutuca o canal."}, {"ana", "!soul x", "só o dono troca a mente do bot."},
+		{"ana", "!cutucar", "só o dono cutuca o canal."}, {"ana", "!noticias", "só o dono pede as notícias."}, {"ana", "!soul x", "só o dono troca a mente do bot."},
 		{"dono", "!souls", "souls: elmatadore | aqui: elmatadore"}, {"dono", "!soul", "souls: elmatadore | aqui: elmatadore"},
 		{"dono", "!cutucar", ""}, {"dono", " !soul  elmatadore ", "mente trocada: agora sou **elmatadore** neste canal."},
 	} {

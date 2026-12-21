@@ -9,6 +9,7 @@ import (
 	"net/netip"
 	"os"
 	"path/filepath"
+	"reflect"
 	"strings"
 	"testing"
 )
@@ -130,7 +131,7 @@ func TestSearch(t *testing.T) {
 		}
 		io.WriteString(w, reply)
 	})
-	s := &Search{TavilyKey: "tk", FirecrawlKey: "fk", tavilyURL: url, firecrawlURL: url}
+	s := &Search{TavilyKey: "tk", FirecrawlKey: "fk", tavilyURL: url, FirecrawlURL: url}
 
 	t.Run("Tavily traz resposta direta e resultados numerados", func(t *testing.T) {
 		tavily = `{"answer":"42","results":[{"title":"A","url":"http://a","content":"trecho","published_date":"ontem"},{"title":"B","url":"http://b"}]}`
@@ -159,6 +160,20 @@ func TestSearch(t *testing.T) {
 		tavily, firecrawl = "erro", "erro"
 		if _, err := s.Run(ctx, "x", 0); err == nil {
 			t.Fatal("queria erro")
+		}
+	})
+	t.Run("News traz só notícia do último dia, do Firecrawl", func(t *testing.T) {
+		firecrawl = `{"data":{"news":[{"title":"N","url":"http://n","snippet":"s","date":"hoje"}]}}`
+		got, err := s.News(ctx, "jogos", 10)
+		if want := []NewsItem{{Title: "N", URL: "http://n", Excerpt: "s", Date: "hoje"}}; err != nil || !reflect.DeepEqual(got, want) {
+			t.Fatal(got, err)
+		}
+		last := asked[len(asked)-1]
+		if last["_auth"] != "Bearer fk" || !strings.Contains(last["tbs"].(string), "qdr:d") || !reflect.DeepEqual(last["sources"], []any{"news"}) {
+			t.Fatal(last)
+		}
+		if _, err := (&Search{TavilyKey: "tk"}).News(ctx, "jogos", 10); err == nil {
+			t.Fatal("sem a chave do Firecrawl é erro")
 		}
 	})
 	t.Run("sem chave ou sem pergunta é erro", func(t *testing.T) {
