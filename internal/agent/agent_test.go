@@ -201,6 +201,20 @@ func TestSessions(t *testing.T) {
 			t.Fatal("cabe só o último turno passado", n)
 		}
 	})
+	t.Run("o corte abre folga: os turnos seguintes mantêm o começo, que está no cache", func(t *testing.T) {
+		m := &fakeModel{}
+		a := newAgent(m)
+		cuts := 0
+		for i := range 30 {
+			a.Ask(ctx, "c1", false, persona("p"), Turn{Text: fmt.Sprint(i, strings.Repeat("a", maxHistoryChars/10))})
+			if i > 1 && m.got[i].Messages[1].Text != m.got[i-1].Messages[1].Text {
+				cuts++
+			}
+		}
+		if cuts == 0 || cuts > 5 {
+			t.Fatal("o começo da conversa mudou vezes demais ou nunca", cuts)
+		}
+	})
 }
 
 func TestOnce(t *testing.T) {

@@ -16,6 +16,7 @@ discord:
   admin_ids: ["9"]
 models:
   chat: a/b
+  chat_effort: low
   image: desenho
 memory:
   embed_model: vetor
@@ -59,7 +60,7 @@ func TestLoad(t *testing.T) {
 	want.Discord.GuildID = "100000000000000001"
 	want.Discord.ChannelIDs = []string{"100000000000000002", "3"}
 	want.Discord.AdminIDs = []string{"9"}
-	want.Models.Chat, want.Models.Image = "a/b", "desenho"
+	want.Models.Chat, want.Models.ChatEffort, want.Models.Image = "a/b", "low", "desenho"
 	want.Memory.EmbedModel, want.Memory.EmbedDims, want.Memory.ChatModel = "vetor", 8, "resumo"
 	want.Web.AllowPrivate = true
 	want.VPS.Host, want.VPS.KeyDir = "ubuntu@10.0.0.1", "/chaves"
@@ -73,9 +74,10 @@ func TestLoadRejects(t *testing.T) {
 		"chave desconhecida": {"ytdlp_bin:", "ytdlp:", "ytdlp"},
 		"segredo no arquivo": {"models:", "openrouter_api_key: x\nmodels:", "openrouter_api_key"},
 		"modelo ausente":     {"  chat: a/b\n", "", "models.chat"},
+		"esforço ausente":    {"  chat_effort: low\n", "", "models.chat_effort"},
 		"dimensão ausente":   {"  embed_dims: 8\n", "", "memory.embed_dims"},
 		"vps sem chave":      {"  key_dir: /chaves\n", "", "vps.key_dir"},
-		"dimensão inválida":  {"embed_dims: 8", "embed_dims: x", "line 11"},
+		"dimensão inválida":  {"embed_dims: 8", "embed_dims: x", "line 12"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			content := strings.Replace(full, c.old, c.new, 1)

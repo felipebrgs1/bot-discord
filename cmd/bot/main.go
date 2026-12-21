@@ -107,7 +107,7 @@ func serve(ctx context.Context, c config) error {
 	fetch := web.NewFetcher(c.Web.AllowPrivate)
 	deps := bot.Deps{
 		Store: db, Model: model, Fetch: fetch, Say: gateway.Say,
-		ChatModel: c.Models.Chat, ImageModel: c.Models.Image, Effort: "high",
+		ChatModel: c.Models.Chat, ImageModel: c.Models.Image, Effort: c.Models.ChatEffort,
 		PersonalityPath: c.PersonalityPath,
 		VPSHost:         c.VPS.Host, VPSKeyDir: c.VPS.KeyDir,
 		GuildID: c.Discord.GuildID, ChannelIDs: c.Discord.ChannelIDs, AdminIDs: c.Discord.AdminIDs,

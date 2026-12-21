@@ -22,7 +22,7 @@ const (
 	maxAge      = 3 * time.Hour
 	// maxRounds limita as idas ao modelo num turno: sem ele, modelo em laço gasta sem fim.
 	maxRounds = 50
-	// maxHistoryChars é o teto da conversa guardada; passou, saem os turnos mais antigos.
+	// maxHistoryChars é o teto da conversa guardada; passou, saem os turnos mais antigos (ver trim).
 	maxHistoryChars = 400_000
 	// pastToolChars é quanto de cada saída de tool continua na conversa depois do turno dela.
 	pastToolChars = 1200
@@ -206,8 +206,10 @@ func slim(messages []llm.Message, turn Turn) []llm.Message {
 	return out
 }
 
+// trim corta até a metade do teto de uma vez. Tirar um pouco por turno mudaria o
+// começo da conversa em toda resposta, e o cache de prompt só vale para começo igual.
 func trim(turns [][]llm.Message) [][]llm.Message {
-	size := 0
+	size, keep := 0, len(turns)
 	for i := len(turns) - 1; i >= 0; i-- {
 		for _, m := range turns[i] {
 			size += len(m.Text) + len(m.Reasoning)
@@ -216,7 +218,11 @@ func trim(turns [][]llm.Message) [][]llm.Message {
 			}
 		}
 		if size > maxHistoryChars {
-			return turns[i+1:]
+			return turns[keep:]
+		}
+		// O último turno fica mesmo que passe da metade sozinho.
+		if size <= maxHistoryChars/2 || i == len(turns)-1 {
+			keep = i
 		}
 	}
 	return turns

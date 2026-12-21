@@ -10,6 +10,9 @@ discord:
 # Modelos do OpenRouter.
 models:
   chat: meta/muse-ember-1.1
+  # Esforço de raciocínio da conversa: minimal, low, medium, high, xhigh ou max.
+  # O raciocínio é cobrado como saída, a parte mais cara da resposta.
+  chat_effort: high
   image: bytedance-seed/seedream-5-0-flash # tool generate_image e /gerar
 
 # Memória de longo prazo.

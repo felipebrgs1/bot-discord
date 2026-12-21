@@ -16,8 +16,9 @@ type config struct {
 		AdminIDs   []string `yaml:"admin_ids"`
 	} `yaml:"discord"`
 	Models struct {
-		Chat  string `yaml:"chat"`
-		Image string `yaml:"image"`
+		Chat       string `yaml:"chat"`
+		ChatEffort string `yaml:"chat_effort"`
+		Image      string `yaml:"image"`
 	} `yaml:"models"`
 	Memory struct {
 		EmbedModel string `yaml:"embed_model"`
@@ -58,6 +59,7 @@ func load(path string, getenv func(string) string) (config, error) {
 	}
 	for _, field := range []struct{ name, value string }{
 		{"models.chat", c.Models.Chat},
+		{"models.chat_effort", c.Models.ChatEffort},
 		{"models.image", c.Models.Image},
 		{"memory.embed_model", c.Memory.EmbedModel},
 		{"memory.chat_model", c.Memory.ChatModel},
