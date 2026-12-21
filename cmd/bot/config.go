@@ -27,6 +27,10 @@ type config struct {
 	Web struct {
 		AllowPrivate bool `yaml:"allow_private"`
 	} `yaml:"web"`
+	VPS struct {
+		Host   string `yaml:"host"`
+		KeyDir string `yaml:"key_dir"`
+	} `yaml:"vps"`
 	PersonalityPath string `yaml:"personality_path"`
 	YtDlpBin        string `yaml:"ytdlp_bin"`
 
@@ -66,6 +70,9 @@ func load(path string, getenv func(string) string) (config, error) {
 	}
 	if c.Memory.EmbedDims < 1 {
 		return c, fmt.Errorf("%s: memory.embed_dims deve ser maior que zero", path)
+	}
+	if c.VPS.Host != "" && c.VPS.KeyDir == "" {
+		return c, fmt.Errorf("%s: falta vps.key_dir", path)
 	}
 	return c, nil
 }

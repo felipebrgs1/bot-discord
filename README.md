@@ -5,7 +5,7 @@ na web, baixa vídeo e gera imagem. Um binário só; regras de trabalho em `AGEN
 
 ## O que faz
 
-- Responde quando é mencionado ou respondido, com um agente que usa tools: pesquisa na web, leitura de página, download de vídeo, imagem, histórico, memória, jogos e decisões. O admin ganha também o shell da máquina onde o bot roda.
+- Responde quando é mencionado ou respondido, com um agente que usa tools: pesquisa na web, leitura de página, download de vídeo, imagem, histórico, memória, jogos e decisões. O admin ganha também o shell de onde o bot roda e, por SSH, o do servidor (tool `vps`).
 - Lembra: blocos explícitos do grupo e de cada pessoa (tool `memory`) e fatos e cartões aprendidos da conversa.
 - Acha conversa antiga por significado ou por palavra.
 - Puxa assunto em canal parado.

@@ -38,6 +38,17 @@ O repositorio e publico, entao segredo nao entra aqui nem cifrado.
   ```
 
   `--from-env-file` nao tira aspas: no `.env`, `CHAVE=valor`, sem aspas.
+- **Secret `elmatadore-ssh`**: a chave da tool `vps`, com que o admin do bot (`admin_ids`) manda no servidor. Da root: entra como `ubuntu`, que tem sudo sem senha. So vale vinda da rede dos pods. Criar ou trocar, no servidor:
+
+  ```bash
+  D=$(mktemp -d); ssh-keygen -q -t ed25519 -N '' -C elmatadore-bot-vps -f "$D/id_ed25519"
+  echo "10.42.0.1 $(cut -d' ' -f1,2 /etc/ssh/ssh_host_ed25519_key.pub)" > "$D/known_hosts"
+  echo "from=\"10.42.0.0/16\",no-port-forwarding,no-agent-forwarding,no-X11-forwarding $(cat "$D/id_ed25519.pub")" >> ~/.ssh/authorized_keys
+  kubectl -n elmatadore create secret generic elmatadore-ssh --from-file="$D/id_ed25519" --from-file="$D/known_hosts" --dry-run=client -o yaml | kubectl apply -f -
+  rm -r "$D"
+  ```
+
+  Cortar o acesso: apagar a linha `elmatadore-bot-vps` de `~/.ssh/authorized_keys`.
 - **Volume `data-db-0`**: o Postgres, com todo o estado do bot.
 - **Volume `bot-data`** (`/data` no pod): `bot.db` (SQLite) da versao antiga, ja importado. Nenhum pod usa; fica como copia.
 - **Volume `db-backup`**: um dump do Postgres por dia, dos ultimos 14 dias.
@@ -83,7 +94,7 @@ Voltar para um commit anterior: `git revert` no main e push. O Argo aplica o rev
 1. Firewall: a imagem Ubuntu da Oracle termina `INPUT` e `FORWARD` com `REJECT`. Liberar a ponte dos pods em `/etc/iptables/rules.v4`, antes dos `REJECT`: `-A INPUT -i cni0 -j ACCEPT`, `-A FORWARD -i cni0 -j ACCEPT`, `-A FORWARD -o cni0 -j ACCEPT`.
 2. k3s sem ingress nem load balancer embutidos (nada exposto): `/etc/rancher/k3s/config.yaml` com `disable: [traefik, servicelb]`, depois `curl -sfL https://get.k3s.io | INSTALL_K3S_VERSION=v1.37.4+k3s1 sh -`.
 3. Argo CD: `kubectl create namespace argocd` e `kubectl apply -n argocd --server-side -f https://raw.githubusercontent.com/argoproj/argo-cd/v3.6.7/manifests/install.yaml`. Para olhar o git a cada minuto em vez de 3: no ConfigMap `argocd-cm`, `timeout.reconciliation: 60s` e `timeout.reconciliation.jitter: 10s`, e reiniciar `sts/argocd-application-controller` e `deploy/argocd-repo-server`.
-4. Namespace e Secret: `kubectl create namespace elmatadore` e o comando do Secret acima.
+4. Namespace e Secret: `kubectl create namespace elmatadore` e os comandos dos dois Secrets acima.
 5. Dados: restaurar o dump do Postgres em `data-db-0` antes do passo 6 (o bot nao deve subir com banco vazio).
 6. `kubectl apply -f deploy/argocd/application.yaml`.
 

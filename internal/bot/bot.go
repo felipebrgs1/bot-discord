@@ -57,6 +57,8 @@ type Deps struct {
 	PersonalityPath string
 	// WorkDir é onde as tools de shell do admin rodam.
 	WorkDir string
+	// VPSHost (usuario@endereço) liga a tool vps do admin; a chave de SSH fica em VPSKeyDir.
+	VPSHost, VPSKeyDir string
 	// GuildID, ChannelIDs e AdminIDs, quando preenchidos, valem mais que os do banco.
 	GuildID              string
 	ChannelIDs, AdminIDs []string

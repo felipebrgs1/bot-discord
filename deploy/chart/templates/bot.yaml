@@ -59,9 +59,20 @@ spec:
                 secretKeyRef: { name: {{ .Values.envSecret }}, key: BRAIN_DB_PASSWORD }
             - name: DATABASE_URL
               value: postgres://brain:$(BRAIN_DB_PASSWORD)@db:5432/brain
+          volumeMounts:
+            - name: vps-ssh
+              mountPath: /etc/vps-ssh
+              readOnly: true
           resources:
             {{- toYaml .Values.bot.resources | nindent 12 }}
           securityContext:
             allowPrivilegeEscalation: false
             capabilities:
               drop: [ALL]
+      volumes:
+        # Chave da tool vps. Sem o Secret o bot sobe igual; so a tool falha.
+        - name: vps-ssh
+          secret:
+            secretName: {{ .Values.sshSecret }}
+            defaultMode: 0400
+            optional: true

@@ -117,6 +117,9 @@ func (b *Bot) tools(channelID string, admin bool) []agent.Tool {
 	}
 	if admin {
 		list = append(list, agent.HostTools(b.WorkDir)...)
+		if b.VPSHost != "" {
+			list = append(list, agent.VPSTool(b.VPSHost, b.VPSKeyDir))
+		}
 	}
 	return list
 }

@@ -109,7 +109,8 @@ func serve(ctx context.Context, c config) error {
 		Store: db, Model: model, Fetch: fetch, Say: gateway.Say,
 		ChatModel: c.Models.Chat, ImageModel: c.Models.Image, Effort: "high",
 		PersonalityPath: c.PersonalityPath,
-		GuildID:         c.Discord.GuildID, ChannelIDs: c.Discord.ChannelIDs, AdminIDs: c.Discord.AdminIDs,
+		VPSHost:         c.VPS.Host, VPSKeyDir: c.VPS.KeyDir,
+		GuildID: c.Discord.GuildID, ChannelIDs: c.Discord.ChannelIDs, AdminIDs: c.Discord.AdminIDs,
 	}
 	deps.Media = media.New(filepath.Join(os.TempDir(), "elmatadore-outbox"), fetch)
 	deps.Media.YtDlp = c.YtDlpBin

@@ -23,6 +23,9 @@ memory:
   chat_model: resumo
 web:
   allow_private: true
+vps:
+  host: ubuntu@10.0.0.1
+  key_dir: /chaves
 personality_path: voz.md
 ytdlp_bin: /bin/yt-dlp
 `
@@ -59,6 +62,7 @@ func TestLoad(t *testing.T) {
 	want.Models.Chat, want.Models.Image = "a/b", "desenho"
 	want.Memory.EmbedModel, want.Memory.EmbedDims, want.Memory.ChatModel = "vetor", 8, "resumo"
 	want.Web.AllowPrivate = true
+	want.VPS.Host, want.VPS.KeyDir = "ubuntu@10.0.0.1", "/chaves"
 	if !reflect.DeepEqual(c, want) {
 		t.Errorf("veio %+v\nquero %+v", c, want)
 	}
@@ -70,6 +74,7 @@ func TestLoadRejects(t *testing.T) {
 		"segredo no arquivo": {"models:", "openrouter_api_key: x\nmodels:", "openrouter_api_key"},
 		"modelo ausente":     {"  chat: a/b\n", "", "models.chat"},
 		"dimensão ausente":   {"  embed_dims: 8\n", "", "memory.embed_dims"},
+		"vps sem chave":      {"  key_dir: /chaves\n", "", "vps.key_dir"},
 		"dimensão inválida":  {"embed_dims: 8", "embed_dims: x", "line 11"},
 	} {
 		t.Run(name, func(t *testing.T) {

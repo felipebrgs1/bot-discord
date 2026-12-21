@@ -11,6 +11,9 @@ image:
 # BRAIN_DB_PASSWORD...). Fica fora do git (repositorio publico); ver deploy/README.md.
 envSecret: elmatadore-env
 
+# Secret com a chave de SSH da tool vps (id_ed25519 e known_hosts). Da root no servidor.
+sshSecret: elmatadore-ssh
+
 bot:
   # Copia do bot.db da versao antiga (SQLite); nenhum pod usa.
   storage: 2Gi

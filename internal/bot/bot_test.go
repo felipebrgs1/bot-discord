@@ -10,12 +10,14 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
 	"testing/synctest"
 	"time"
 
+	"github.com/felipebrgs1/bot-discord/internal/agent"
 	"github.com/felipebrgs1/bot-discord/internal/games"
 	"github.com/felipebrgs1/bot-discord/internal/judge"
 	"github.com/felipebrgs1/bot-discord/internal/llm"
@@ -490,6 +492,18 @@ func TestTools(t *testing.T) {
 	t.Run("about_member", func(t *testing.T) {
 		if got := runTool(t, b, "ana", "about_member", `{"person":"Bruno"}`); got != "sobre Bruno" || mem.limit != 8 {
 			t.Error(got, mem.limit)
+		}
+	})
+	t.Run("só o admin tem a tool da vps, e só com o servidor configurado", func(t *testing.T) {
+		has := func(b *Bot, author string) bool {
+			return slices.ContainsFunc(b.tools("c1", b.isAdmin(author)), func(tool agent.Tool) bool { return tool.Name == "vps" })
+		}
+		on := newBot(t, &fakeModel{}, func(d *Deps) { d.VPSHost, d.VPSKeyDir = "ubuntu@10.0.0.1", "/chaves" })
+		if !has(on, "dono") || has(on, "ana") || has(on, "") {
+			t.Error("a tool vps é só do admin")
+		}
+		if has(newBot(t, &fakeModel{}), "dono") {
+			t.Error("sem servidor configurado não há tool vps")
 		}
 	})
 	t.Run("só o admin tem as tools da máquina", func(t *testing.T) {

@@ -24,5 +24,10 @@ web:
   # true libera endereços privados nas ferramentas web. Só para teste local.
   allow_private: false
 
+# Tool vps: o admin manda no servidor por SSH, com root. host vazio desliga.
+vps:
+  host: ubuntu@10.42.0.1 # o servidor visto de dentro do cluster (ponte cni0)
+  key_dir: /etc/vps-ssh # id_ed25519 e known_hosts, do Secret elmatadore-ssh
+
 personality_path: personality.md
 ytdlp_bin: yt-dlp

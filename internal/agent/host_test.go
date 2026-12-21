@@ -112,3 +112,45 @@ func TestHostTools(t *testing.T) {
 		t.Fatal(err)
 	}
 }
+
+func TestVPSTool(t *testing.T) {
+	bin := t.TempDir()
+	// ssh falso: mostra um argumento por linha e roda o último, que é o comando.
+	script := "#!/bin/bash\nprintf 'arg:%s\\n' \"$@\"\nexec bash -c \"${@: -1}\"\n"
+	if err := os.WriteFile(filepath.Join(bin, "ssh"), []byte(script), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("PATH", bin+":"+os.Getenv("PATH"))
+	run := func(args map[string]any) string {
+		t.Helper()
+		raw, _ := json.Marshal(args)
+		tool := VPSTool("ubuntu@10.0.0.1", "/chaves")
+		if tool.Name != "vps" || !tool.Ordered {
+			t.Fatalf("%+v", tool)
+		}
+		out, err := tool.Run(context.Background(), raw)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return out
+	}
+	t.Run("roda o comando no destino, com a chave e o servidor conferido", func(t *testing.T) {
+		command := `echo "a b" | tr a c; exit 4`
+		got := run(map[string]any{"command": command})
+		for _, want := range []string{
+			"arg:ubuntu@10.0.0.1\narg:" + command + "\n", "arg:/chaves/id_ed25519\n", "arg:UserKnownHostsFile=/chaves/known_hosts\n",
+			"arg:StrictHostKeyChecking=yes\n", "arg:BatchMode=yes\n", "\nc b\n", "código 4",
+		} {
+			if !strings.Contains(got, want) {
+				t.Errorf("faltou %q em:\n%s", want, got)
+			}
+		}
+	})
+	t.Run("respeita o tempo limite e avisa que o comando pode continuar", func(t *testing.T) {
+		start := time.Now()
+		got := run(map[string]any{"command": "sleep 30", "timeout": 0.2})
+		if time.Since(start) > 5*time.Second || !strings.Contains(got, "pode continuar") {
+			t.Fatal(time.Since(start), got)
+		}
+	})
+}
