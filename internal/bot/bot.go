@@ -38,6 +38,22 @@ type Memory interface {
 	About(ctx context.Context, channelID, person, query string, limit int) (string, error)
 }
 
+// Expression é um emote ou sticker do servidor.
+type Expression struct {
+	ID, Name          string
+	Animated, Sticker bool
+}
+
+// Guild é o servidor do Discord: os emotes, os stickers e as reações.
+type Guild interface {
+	Expressions(ctx context.Context, sticker bool) ([]Expression, error)
+	AddExpression(ctx context.Context, name string, sticker bool, image llm.Image) error
+	RenameExpression(ctx context.Context, e Expression, name string) error
+	RemoveExpression(ctx context.Context, e Expression) error
+	// React reage com um emoji comum ou com nome:id de um emote.
+	React(ctx context.Context, channelID, messageID, emoji string) error
+}
+
 // Deps são as peças que o bot usa.
 type Deps struct {
 	Store  *store.Store
@@ -49,6 +65,7 @@ type Deps struct {
 	Steam  *games.Steam
 	Judge  *judge.Judge
 	Memory Memory
+	Guild  Guild
 
 	ChatModel, ImageModel string
 	// Effort é o esforço de raciocínio nas respostas.
@@ -74,13 +91,14 @@ type Bot struct {
 	queues    map[string]*queue
 	stopped   bool
 	running   sync.WaitGroup
-	nudged    map[string]string // canal → última fala humana já cutucada
-	lastCards map[string]string // canal → último cartão do grupo que veio
-	lastVoice string            // última personalidade lida
+	nudged    map[string]string  // canal → última fala humana já cutucada
+	lastCards map[string]string  // canal → último cartão do grupo que veio
+	turns     map[string]Message // canal → mensagem que está sendo respondida
+	lastVoice string             // última personalidade lida
 }
 
 func New(deps Deps) (*Bot, error) {
-	b := &Bot{Deps: deps, queues: map[string]*queue{}, nudged: map[string]string{}, lastCards: map[string]string{}}
+	b := &Bot{Deps: deps, queues: map[string]*queue{}, nudged: map[string]string{}, lastCards: map[string]string{}, turns: map[string]Message{}}
 	b.agent = agent.New(agent.Options{Model: deps.Model, ModelID: deps.ChatModel, Effort: deps.Effort, Tools: b.tools})
 	if b.personality() == "" {
 		return nil, fmt.Errorf("personalidade ausente ou vazia em %s", deps.PersonalityPath)

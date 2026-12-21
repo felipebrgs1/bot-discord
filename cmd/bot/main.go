@@ -106,7 +106,7 @@ func serve(ctx context.Context, c config) error {
 	model := &llm.Client{APIKey: c.openRouterKey}
 	fetch := web.NewFetcher(c.Web.AllowPrivate)
 	deps := bot.Deps{
-		Store: db, Model: model, Fetch: fetch, Say: gateway.Say,
+		Store: db, Model: model, Fetch: fetch, Say: gateway.Say, Guild: gateway,
 		ChatModel: c.Models.Chat, ImageModel: c.Models.Image, Effort: c.Models.ChatEffort,
 		PersonalityPath: c.PersonalityPath,
 		VPSHost:         c.VPS.Host, VPSKeyDir: c.VPS.KeyDir,

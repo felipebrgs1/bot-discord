@@ -127,7 +127,7 @@ Responda so com o texto da mensagem.`
 	if err != nil {
 		return err
 	}
-	for _, chunk := range text.SplitMessage(answer, text.DiscordMax) {
+	for _, chunk := range text.SplitMessage(b.withEmotes(ctx, answer), text.DiscordMax) {
 		if err := b.Say(channelID, chunk); err != nil {
 			return err
 		}

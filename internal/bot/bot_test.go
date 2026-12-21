@@ -131,7 +131,7 @@ func newBot(t *testing.T, m *fakeModel, change ...func(*Deps)) *Bot {
 		Search: &web.Search{}, Games: &games.Catalog{Fetch: fetch}, Steam: &games.Steam{}, Judge: judge.New(""), Memory: &fakeMemory{},
 		ChatModel: "chat", ImageModel: "desenho", PersonalityPath: voice, WorkDir: dir,
 		GuildID: "g", ChannelIDs: []string{"c1"}, AdminIDs: []string{"dono"},
-		Say: func(string, string) error { return nil },
+		Say: func(string, string) error { return nil }, Guild: &fakeGuild{},
 	}
 	for _, f := range change {
 		f(&deps)
@@ -514,7 +514,7 @@ func TestTools(t *testing.T) {
 			}
 			return strings.Join(out, " ")
 		}
-		common := "web_search web_fetch download_media generate_image search_history memory lista magnet choose yes_or_no about_member"
+		common := "web_search web_fetch download_media generate_image search_history memory lista magnet choose yes_or_no about_member emotes react"
 		if got := names(false, newBot(t, m)); got != common {
 			t.Error(got)
 		}

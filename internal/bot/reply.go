@@ -149,6 +149,7 @@ func (b *Bot) reply(j job) (ok bool) {
 func (b *Bot) answer(m Message) (string, error) {
 	ctx, cancel := context.WithTimeout(context.Background(), turnTimeout)
 	defer cancel()
+	b.setTurn(m)
 	b.Judge.Take(m.ChannelID) // veredito que sobrou de um turno que falhou não cola nesta resposta
 
 	images := b.Media.Images(ctx, m.ImageURLs)
@@ -164,5 +165,6 @@ func (b *Bot) answer(m Message) (string, error) {
 	if err != nil {
 		return "", err
 	}
+	reply = b.withEmotes(ctx, reply)
 	return strings.Join(append([]string{reply}, b.Judge.Take(m.ChannelID)...), "\n\n"), nil
 }

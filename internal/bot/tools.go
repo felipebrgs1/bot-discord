@@ -115,6 +115,7 @@ func (b *Bot) tools(channelID string, admin bool) []agent.Tool {
 				return b.Memory.About(ctx, channelID, a.Person, a.Query, clamp(a.Limit, 8, 20))
 			}),
 	}
+	list = append(list, b.expressionTools(channelID, admin)...)
 	if admin {
 		list = append(list, agent.HostTools(b.WorkDir)...)
 		if b.VPSHost != "" {

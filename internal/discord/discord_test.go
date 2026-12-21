@@ -2,6 +2,7 @@ package discord
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -39,6 +40,8 @@ type fakeDiscord struct {
 	log    []string
 	bodies []map[string]any
 	refuse string // trecho do caminho que devolve 403
+	// emojis e stickers são as listas do servidor, em JSON; ler uma delas não entra no log.
+	emojis, stickers string
 }
 
 var ids = regexp.MustCompile(`^/api/v\d+`)
@@ -52,7 +55,15 @@ func (f *fakeDiscord) RoundTrip(r *http.Request) (*http.Response, error) {
 		if err != nil {
 			return nil, err
 		}
-		raw = []byte(form.Value["payload_json"][0])
+		if payload := form.Value["payload_json"]; payload != nil {
+			raw = []byte(payload[0])
+		} else {
+			fields := map[string]string{}
+			for name, values := range form.Value {
+				fields[name] = values[0]
+			}
+			raw, _ = json.Marshal(fields)
+		}
 		for _, headers := range form.File {
 			files += " +" + filepath.Ext(headers[0].Filename)
 		}
@@ -61,6 +72,9 @@ func (f *fakeDiscord) RoundTrip(r *http.Request) (*http.Response, error) {
 	path, _ := url.PathUnescape(ids.ReplaceAllString(r.URL.Path, ""))
 	f.mu.Lock()
 	defer f.mu.Unlock()
+	if list, ok := map[string]string{"/guilds/g/emojis": f.emojis, "/guilds/g/stickers": f.stickers}[path]; ok && r.Method == http.MethodGet {
+		return &http.Response{StatusCode: 200, Header: http.Header{}, Body: io.NopCloser(strings.NewReader(cmp.Or(list, "[]"))), Request: r}, nil
+	}
 	line := r.Method + " " + path + files
 	if content, ok := body["content"].(string); ok && content != "" {
 		line += " " + content
@@ -154,7 +168,7 @@ func start(t *testing.T) *fixture {
 	g.bot, err = bot.New(bot.Deps{
 		Store: db, Model: f.model, Media: media.New(filepath.Join(dir, "outbox"), fetch), Fetch: fetch, Search: &web.Search{},
 		Games: &games.Catalog{Fetch: fetch}, Steam: &games.Steam{}, Judge: judge.New(""), Memory: noMemory{},
-		PersonalityPath: voice, WorkDir: dir, GuildID: "g", ChannelIDs: []string{"c1"}, AdminIDs: []string{"dono"}, Say: g.Say,
+		PersonalityPath: voice, WorkDir: dir, GuildID: "g", ChannelIDs: []string{"c1"}, AdminIDs: []string{"dono"}, Say: g.Say, Guild: g,
 	})
 	if err != nil {
 		t.Fatal(err)

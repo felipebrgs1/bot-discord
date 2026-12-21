@@ -9,6 +9,7 @@ na web, baixa vídeo e gera imagem. Um binário só; regras de trabalho em `AGEN
 - Lembra: blocos explícitos do grupo e de cada pessoa (tool `memory`) e fatos e cartões aprendidos da conversa.
 - Acha conversa antiga por significado ou por palavra.
 - Puxa assunto em canal parado.
+- Usa os emotes do servidor, reage a mensagens e cria emotes e stickers a partir de imagem. Remover e renomear é só do admin.
 
 | Comando | O que faz |
 |---|---|

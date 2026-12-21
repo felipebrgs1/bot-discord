@@ -56,7 +56,7 @@ func (b *Bot) groupPrompt(ctx context.Context, channelID string) string {
 	if card != "" {
 		card = "[cartão do grupo, do serviço de memória]\n" + card
 	}
-	return text.JoinNonEmpty("\n\n", b.Store.SoulBody(channelID), memoryGuidance, judge.Guidance,
+	return text.JoinNonEmpty("\n\n", b.Store.SoulBody(channelID), memoryGuidance, judge.Guidance, b.emotesPrompt(ctx),
 		blockText("memória do grupo", b.block(group), blockLimits[groupScope]), card)
 }
 
