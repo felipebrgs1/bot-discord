@@ -34,7 +34,8 @@ news:
   time_zone: America/Sao_Paulo
   queries:
     - notícias de jogos lançamentos PC PlayStation Xbox Nintendo
-    - video game news announcement release
+    - video game
+    - new game trailer PS5 Xbox Switch 2 Steam
 
 # Tool vps: o admin manda no servidor por SSH, com root. host vazio desliga.
 vps:
