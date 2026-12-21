@@ -1,0 +1,71 @@
+package main
+
+import (
+	"fmt"
+	"os"
+
+	"go.yaml.in/yaml/v4"
+)
+
+// config junta o config.yaml (campos exportados) e os segredos do ambiente (os demais).
+// Os padrões ficam só no config.yaml, para não haver dois lugares dizendo coisas diferentes.
+type config struct {
+	Discord struct {
+		GuildID    string   `yaml:"guild_id"`
+		ChannelIDs []string `yaml:"channel_ids"`
+		AdminIDs   []string `yaml:"admin_ids"`
+	} `yaml:"discord"`
+	Models struct {
+		Chat  string `yaml:"chat"`
+		Image string `yaml:"image"`
+	} `yaml:"models"`
+	Memory struct {
+		EmbedModel string `yaml:"embed_model"`
+		EmbedDims  int    `yaml:"embed_dims"`
+		ChatModel  string `yaml:"chat_model"`
+	} `yaml:"memory"`
+	Web struct {
+		AllowPrivate bool `yaml:"allow_private"`
+	} `yaml:"web"`
+	PersonalityPath string `yaml:"personality_path"`
+	YtDlpBin        string `yaml:"ytdlp_bin"`
+
+	discordToken, databaseURL                                     string
+	openRouterKey, tavilyKey, firecrawlKey, typesafeKey, steamKey string
+}
+
+func load(path string, getenv func(string) string) (config, error) {
+	c := config{
+		discordToken:  getenv("DISCORD_TOKEN"),
+		databaseURL:   getenv("DATABASE_URL"),
+		openRouterKey: getenv("OPENROUTER_API_KEY"),
+		tavilyKey:     getenv("TAVILY_API_KEY"),
+		firecrawlKey:  getenv("FIRECRAWL_API_KEY"),
+		typesafeKey:   getenv("TYPESAFE_API_KEY"),
+		steamKey:      getenv("STEAM_API_KEY"),
+	}
+	raw, err := os.ReadFile(path)
+	if err != nil {
+		return c, err
+	}
+	// Chave desconhecida é erro: um nome digitado errado não pode passar calado.
+	if err := yaml.Load(raw, &c, yaml.WithKnownFields()); err != nil {
+		return c, fmt.Errorf("%s: %w", path, err)
+	}
+	for _, field := range []struct{ name, value string }{
+		{"models.chat", c.Models.Chat},
+		{"models.image", c.Models.Image},
+		{"memory.embed_model", c.Memory.EmbedModel},
+		{"memory.chat_model", c.Memory.ChatModel},
+		{"personality_path", c.PersonalityPath},
+		{"ytdlp_bin", c.YtDlpBin},
+	} {
+		if field.value == "" {
+			return c, fmt.Errorf("%s: falta %s", path, field.name)
+		}
+	}
+	if c.Memory.EmbedDims < 1 {
+		return c, fmt.Errorf("%s: memory.embed_dims deve ser maior que zero", path)
+	}
+	return c, nil
+}

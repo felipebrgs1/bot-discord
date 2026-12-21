@@ -1,4 +1,5 @@
 # Só o que o Dockerfile copia entra no contexto.
 *
 !bot
+!config.yaml
 !personality.md

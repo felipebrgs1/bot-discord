@@ -20,7 +20,7 @@ RUN set -eux; \
 	useradd --uid 1000 --create-home bot
 
 WORKDIR /app
-COPY personality.md .
+COPY config.yaml personality.md ./
 COPY bot /usr/local/bin/bot
 
 USER bot

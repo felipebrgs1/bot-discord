@@ -59,8 +59,6 @@ spec:
                 secretKeyRef: { name: {{ .Values.envSecret }}, key: BRAIN_DB_PASSWORD }
             - name: DATABASE_URL
               value: postgres://brain:$(BRAIN_DB_PASSWORD)@db:5432/brain
-            - name: YTDLP_BIN
-              value: /usr/local/bin/yt-dlp
           resources:
             {{- toYaml .Values.bot.resources | nindent 12 }}
           securityContext:

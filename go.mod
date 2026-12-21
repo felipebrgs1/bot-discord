@@ -7,6 +7,7 @@ require (
 	github.com/google/uuid v1.6.0
 	github.com/gorilla/websocket v1.5.3
 	github.com/jackc/pgx/v5 v5.13.0
+	go.yaml.in/yaml/v4 v4.0.0
 	golang.org/x/text v0.45.0
 )
 

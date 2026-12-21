@@ -24,12 +24,14 @@ na web, baixa vídeo e gera imagem. Um binário só; regras de trabalho em `AGEN
 Precisa de Go (versão no `go.mod`), de Docker para o Postgres e, para vídeo, de `yt-dlp` e `ffmpeg`.
 
 ```bash
-cp .env.example .env     # preencher DISCORD_TOKEN, OPENROUTER_API_KEY e o banco; o arquivo explica cada variável
+cp .env.example .env     # preencher DISCORD_TOKEN, OPENROUTER_API_KEY e o banco
 docker compose up -d     # Postgres
 make run
 ```
 
 No portal do Discord, ligar o "Message Content Intent".
+
+O `.env` guarda só segredos. O resto (modelos, canais, memória) fica no `config.yaml`, que vai no git.
 
 `personality.md` é obrigatório: é o prompt base do bot. É relido a cada conversa nova.
 

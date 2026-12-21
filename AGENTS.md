@@ -5,7 +5,7 @@ Bot de Discord em Go: um binário e um Postgres com pgvector. Usado por um grupo
 ## Estrutura
 
 ```
-cmd/bot/            main: lê o ambiente, monta as peças, sobe e desliga; subcomando backfill
+cmd/bot/            main: lê o config.yaml e o ambiente, monta as peças, sobe e desliga; subcomando backfill
 internal/
   discord/          gateway, slash commands e entrega das respostas
   bot/              o que o modelo vê (persona.go), fila de respostas (reply.go), tools (tools.go),
@@ -20,11 +20,12 @@ internal/
   judge/            decisões pelo TypeSafe (choose, yes_or_no)
   text/             corte e divisão de texto
   pgtest/           banco descartável para os testes
+config.yaml         configuração sem segredos; os padrões ficam só aqui
 personality.md      prompt base do bot
 deploy/             chart Helm e Argo CD
 ```
 
-Imports seguem numa direção: `discord -> bot -> (agent, memory, store, web, media, games, judge) -> llm, text`. Só `cmd/bot` lê o ambiente.
+Imports seguem numa direção: `discord -> bot -> (agent, memory, store, web, media, games, judge) -> llm, text`. Só `cmd/bot` lê o ambiente e o `config.yaml`.
 
 ### Regras de desenho
 
@@ -70,7 +71,7 @@ Código de produção nasce de um teste que falhou antes.
 GitOps: push no `main` é o deploy. O workflow roda os testes, publica a imagem e avança o branch `deploy`; o Argo CD no k3s da VPS aplica `deploy/chart`. Detalhes e segredos em `deploy/README.md`.
 
 - Mudança de infra é mudança em `deploy/chart`, nunca `kubectl` à mão: o Argo desfaz.
-- Variável nova: `cmd/bot/main.go`, `.env.example` e, se o pod precisar, o Secret do servidor.
+- Configuração nova: `cmd/bot/config.go` e `config.yaml` (público, vai na imagem). Segredo novo: `cmd/bot/config.go`, `.env.example` e o Secret do servidor.
 - `compose.yaml` é só para desenvolvimento local.
 
 ## Git

@@ -29,7 +29,7 @@ push no main
 
 O repositorio e publico, entao segredo nao entra aqui nem cifrado.
 
-- **Secret `elmatadore-env`** (namespace `elmatadore`): as variaveis do `.env`. A fonte e o `.env` da raiz do clone no servidor (`~/bot-discord/.env`). Para mudar uma variavel, edite o arquivo e rode no servidor:
+- **Secret `elmatadore-env`** (namespace `elmatadore`): os segredos do `.env`. A fonte e o `.env` da raiz do clone no servidor (`~/bot-discord/.env`). O resto da configuracao fica no `config.yaml`, vai na imagem e muda com push no `main`. Para mudar um segredo, edite o arquivo e rode no servidor:
 
   ```bash
   cd ~/bot-discord

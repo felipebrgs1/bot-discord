@@ -7,7 +7,7 @@ image:
   # entao a tag sempre existe quando o Argo sincroniza.
   tag: latest
 
-# Secret com as variaveis do .env (DISCORD_TOKEN, OPENROUTER_API_KEY,
+# Secret com os segredos do .env (DISCORD_TOKEN, OPENROUTER_API_KEY,
 # BRAIN_DB_PASSWORD...). Fica fora do git (repositorio publico); ver deploy/README.md.
 envSecret: elmatadore-env
 
