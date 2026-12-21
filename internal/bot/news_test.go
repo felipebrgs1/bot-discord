@@ -87,3 +87,22 @@ func TestNews(t *testing.T) {
 		tick("2026-12-27", "09:00", 0)
 	})
 }
+
+func TestNewsCommandRunsOnce(t *testing.T) {
+	b := newBot(t, &fakeModel{})
+	b.newsBusy.Lock()
+	if got, handled := b.Command(ctx, "c1", "ana", "!noticias"); !handled || !strings.Contains(got, "já estou") {
+		t.Error("dois pedidos ao mesmo tempo gastariam em dobro:", got)
+	}
+}
+
+func TestResearch(t *testing.T) {
+	for said, want := range map[string]string{
+		"!pesquisar gta 6": "gta 6", " !pesquisar  {gta 6} ": "gta 6", "!pesquisar": "", "!pesquisar {}": "", "!pesquisarei gta": "", "oi !pesquisar x": "",
+	} {
+		got := Research(said)
+		if (got == "") != (want == "") || !strings.Contains(got, want) {
+			t.Errorf("%q: %q", said, got)
+		}
+	}
+}

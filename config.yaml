@@ -28,7 +28,7 @@ web:
   allow_private: false
 
 # Notícias de jogos, uma vez por dia, nos canais do bot. Cada busca traz as últimas 24 horas
-# e gasta 2 créditos do Firecrawl. queries vazio desliga. O admin pede na hora com !noticias.
+# e gasta 2 créditos do Firecrawl. queries vazio desliga. Qualquer um pede na hora com !noticias.
 news:
   hour: 9
   time_zone: America/Sao_Paulo

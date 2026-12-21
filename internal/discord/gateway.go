@@ -114,7 +114,10 @@ func (g *Gateway) onMessage(m *discordgo.Message) {
 	}
 	if strings.HasPrefix(m.Content, "!") || strings.HasPrefix(m.Content, "/") {
 		g.working.Go(func() {
-			if !g.command(m) {
+			if ask := bot.Research(m.Content); ask != "" {
+				said.Text = ask
+				g.enqueue(m, said)
+			} else if !g.command(m) {
 				g.submit(m, said)
 			}
 		})
@@ -127,25 +130,36 @@ func (g *Gateway) onMessage(m *discordgo.Message) {
 func (g *Gateway) command(m *discordgo.Message) bool {
 	ctx, cancel := context.WithTimeout(context.Background(), commandTimeout)
 	defer cancel()
+	reply := target{g.session, m}
+	done := func(bool) {}
+	if strings.TrimSpace(m.Content) == "!noticias" { // demora: sem sinal, a pessoa pede de novo
+		done = reply.Working()
+	}
 	answer, handled := g.bot.Command(ctx, m.ChannelID, m.Author.ID, m.Content)
+	done(answer == "")
 	if answer != "" {
-		if err := (target{g.session, m}).Reply(answer); err != nil {
+		if err := reply.Reply(answer); err != nil {
 			slog.Warn("resposta de comando não entregue", "canal", m.ChannelID, "erro", err)
 		}
 	}
 	return handled
 }
 
-// submit põe na fila a mensagem que chama o bot: menção (@everyone conta) ou resposta a ele.
+// submit só leva para a fila a mensagem que chama o bot: menção (@everyone conta) ou resposta a ele.
 func (g *Gateway) submit(m *discordgo.Message, said bot.Message) {
 	me := g.session.State.User.ID
 	replied := m.ReferencedMessage
+	mentioned := m.MentionEveryone || slices.ContainsFunc(m.Mentions, func(u *discordgo.User) bool { return u.ID == me })
+	if mentioned || replied != nil && replied.Author != nil && replied.Author.ID == me {
+		g.enqueue(m, said)
+	}
+}
+
+// enqueue junta à mensagem o que veio na respondida e a põe na fila do canal.
+func (g *Gateway) enqueue(m *discordgo.Message, said bot.Message) {
+	replied := m.ReferencedMessage
 	if replied != nil && replied.Author == nil {
 		replied = nil
-	}
-	mentioned := m.MentionEveryone || slices.ContainsFunc(m.Mentions, func(u *discordgo.User) bool { return u.ID == me })
-	if !mentioned && (replied == nil || replied.Author.ID != me) {
-		return
 	}
 	for _, u := range m.Mentions {
 		if !u.Bot && u.ID != m.Author.ID {
@@ -160,7 +174,7 @@ func (g *Gateway) submit(m *discordgo.Message, said bot.Message) {
 			body = "[imagem]"
 		}
 		if body != "" {
-			said.RepliedTo = &bot.Line{AuthorName: displayName(replied.Member, replied.Author), Body: body, FromBot: replied.Author.ID == me}
+			said.RepliedTo = &bot.Line{AuthorName: displayName(replied.Member, replied.Author), Body: body, FromBot: replied.Author.ID == g.session.State.User.ID}
 		}
 		said.ImageURLs = unique(append(said.ImageURLs, images...))
 		said.Files = append(said.Files, textFiles(replied)...)

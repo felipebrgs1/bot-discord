@@ -537,3 +537,23 @@ func TestRegisterCommands(t *testing.T) {
 type roundTrip func(*http.Request) (*http.Response, error)
 
 func (f roundTrip) RoundTrip(r *http.Request) (*http.Response, error) { return f(r) }
+
+func TestResearchAndNewsAreForEveryone(t *testing.T) {
+	f := start(t)
+	f.onMessage(post("1", "!pesquisar gta 6")) // sem mencionar o bot
+	log := strings.Join(f.settle(true), "|")
+	if !strings.Contains(log, "/messages oi") || !strings.Contains(log, workingEmoji) {
+		t.Error("a pesquisa entra na fila de respostas:", log)
+	}
+	if len(f.model.got) != 1 || !strings.Contains(f.model.got[0], "gta 6") || !strings.Contains(f.model.got[0], "web_search") {
+		t.Error(f.model.got)
+	}
+	if got := f.history(t); len(got) != 1 || got[0] != "Ana: !pesquisar gta 6" {
+		t.Error("o histórico guarda o que a pessoa escreveu:", got)
+	}
+	f.onMessage(post("2", "!noticias"))
+	log = strings.Join(f.settle(true), "|")
+	if !strings.Contains(log, workingEmoji) || !strings.Contains(log, errorEmoji) || !strings.Contains(log, "nenhuma notícia") {
+		t.Error("demora, então mostra que está trabalhando:", log)
+	}
+}

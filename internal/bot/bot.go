@@ -97,6 +97,7 @@ type Bot struct {
 	turns     map[string]Message // canal → mensagem que está sendo respondida
 	newsDay   string             // último dia com notícia; só o laço de RunNews usa
 	newsNext  time.Time          // antes disso não tenta de novo
+	newsBusy  sync.Mutex         // preso enquanto um !noticias está em andamento
 	lastVoice string             // última personalidade lida
 }
 

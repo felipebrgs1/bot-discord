@@ -19,7 +19,9 @@ na web, baixa vídeo e gera imagem. Um binário só; regras de trabalho em `AGEN
 | `/gerar` | Gera uma imagem |
 | `/recomendar` | Indica jogos a partir de um perfil da Steam |
 | `/cutucar` | Liga, desliga e ajusta o puxa-assunto (admin) |
-| `!cutucar`, `!noticias`, `!soul [nome]`, `!souls` | Puxa assunto agora; manda as notícias agora; troca ou lista as mentes do bot (admin) |
+| `!pesquisar <assunto>` | Pesquisa na web e responde com resumo e links |
+| `!noticias` | Manda as notícias de jogos agora |
+| `!cutucar`, `!soul [nome]`, `!souls` | Puxa assunto agora; troca ou lista as mentes do bot (admin) |
 
 ## Rodar
 

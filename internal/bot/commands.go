@@ -11,7 +11,7 @@ import (
 	"github.com/felipebrgs1/bot-discord/internal/text"
 )
 
-// Command trata os comandos de texto: !lista, !cutucar, !noticias, !soul e !souls. handled
+// Command trata os comandos de texto: !lista, !cutucar, !noticias, !pesquisar, !soul e !souls. handled
 // é false quando a mensagem não é comando; resposta vazia não precisa de envio.
 func (b *Bot) Command(ctx context.Context, channelID, authorID, message string) (answer string, handled bool) {
 	command, rest, _ := strings.Cut(text.OneLine(message), " ")
@@ -30,10 +30,14 @@ func (b *Bot) Command(ctx context.Context, channelID, authorID, message string) 
 		}
 		err = b.forceNudge(ctx, channelID)
 	case "!noticias":
-		if !b.isAdmin(authorID) {
-			return "só o dono pede as notícias.", true
+		// De qualquer um, mas um pedido por vez: cada um gasta crédito de busca.
+		if !b.newsBusy.TryLock() {
+			return "já estou preparando as notícias, segura aí.", true
 		}
+		defer b.newsBusy.Unlock()
 		_, err = b.sendNews(ctx, []string{channelID})
+	case "!pesquisar": // com assunto, vai para a fila de respostas (ver Research)
+		return "uso: !pesquisar assunto (ex.: !pesquisar gta 6)", true
 	case "!soul", "!souls":
 		if !b.isAdmin(authorID) {
 			return "só o dono troca a mente do bot.", true
@@ -53,6 +57,18 @@ func (b *Bot) Command(ctx context.Context, channelID, authorID, message string) 
 		return "não rolou: " + err.Error(), true
 	}
 	return answer, true
+}
+
+// Research é o pedido por trás de "!pesquisar assunto"; vazio se a mensagem não é
+// isso. Ele segue como uma pergunta comum, então dá para continuar o assunto depois.
+func Research(message string) string {
+	command, topic, _ := strings.Cut(text.OneLine(message), " ")
+	topic = strings.Trim(topic, "{} ")
+	if command != "!pesquisar" || topic == "" {
+		return ""
+	}
+	return "Pesquise agora na web com web_search: " + topic + `
+Responda com um resumo curto do que há de mais recente e importante, com as datas quando houver. No fim, os links das fontes que você usou, copiados da pesquisa.`
 }
 
 // forceNudge cutuca agora, sem olhar silêncio, horário nem se está ligado.
