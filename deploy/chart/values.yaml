@@ -3,28 +3,20 @@
 
 image:
   registry: ghcr.io/felipebrgs1/bot-discord
-  # Tag das duas imagens (bot e brain): o SHA do commit. O CI publica as duas
-  # antes de mover o branch `deploy`, entao a tag sempre existe quando o Argo sincroniza.
+  # Tag da imagem: o SHA do commit. O CI publica antes de mover o branch `deploy`,
+  # entao a tag sempre existe quando o Argo sincroniza.
   tag: latest
 
-# Secret com as variaveis do .env (DISCORD_TOKEN, OPENROUTER_API_KEY, BRAIN_API_KEY,
+# Secret com as variaveis do .env (DISCORD_TOKEN, OPENROUTER_API_KEY,
 # BRAIN_DB_PASSWORD...). Fica fora do git (repositorio publico); ver deploy/README.md.
 envSecret: elmatadore-env
 
 bot:
-  # SQLite e diretorio do pi (auth.json, catalogo de modelos).
+  # bot.db da versao antiga (SQLite), so para a importacao.
   storage: 2Gi
   resources:
     requests: { cpu: 50m, memory: 256Mi }
     limits: { memory: 1536Mi }
-
-brain:
-  embeddingsModel: perplexity/pplx-embed-v2-context-0.6b
-  embeddingsDimensions: "1024"
-  chatModel: z-ai/glm-5.3-flash
-  resources:
-    requests: { cpu: 50m, memory: 256Mi }
-    limits: { memory: 1Gi }
 
 db:
   image: pgvector/pgvector:1.0.0-pg18

@@ -1,7 +1,5 @@
-node_modules/
-dist/
-.turbo/
 .env
 data/
-outbox/
+*.db
+/bot
 deploy.sh

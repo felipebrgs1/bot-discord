@@ -1,9 +1,0 @@
-{
-	"extends": "@elmatadore/tsconfig/base.json",
-	"compilerOptions": {
-		"lib": ["ESNext"],
-		"types": ["bun"],
-		"paths": { "@/*": ["./src/*"] }
-	},
-	"include": ["src/**/*.ts", "scripts/**/*.ts"]
-}

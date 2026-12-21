@@ -1,15 +1,7 @@
-# Contexto da imagem do bot (apps/bot/Dockerfile, construida a partir da raiz).
-**/node_modules
-**/dist
-**/.turbo
-.git
-.github
-.env
-.env.*
-!.env.example
-apps/brain
-apps/bot/data
-apps/bot/outbox
-deploy
-docs
-deploy.sh
+# Só o que o Dockerfile copia entra no contexto.
+*
+!go.mod
+!go.sum
+!cmd
+!internal
+!personality.md
