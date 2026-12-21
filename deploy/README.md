@@ -79,7 +79,14 @@ kubectl -n elmatadore scale deploy/bot --replicas=0
 kubectl -n elmatadore exec -i db-0 -- pg_restore -U brain -d brain --clean --if-exists --no-owner < brain-AAAA-MM-DD.dump
 ```
 
-Painel do Argo CD (nao e exposto na internet; tunel por SSH):
+Painel do Argo CD: `https://<nome-da-vps>` de qualquer aparelho da rede Tailscale (certificado autoassinado). Nao e exposto na internet. Publicado uma vez, no servidor; refazer se o Service `argocd-server` for recriado, porque o IP dele muda:
+
+```bash
+sudo tailscale serve --bg --tcp 443 tcp://$(kubectl -n argocd get svc argocd-server -o jsonpath='{.spec.clusterIP}'):443
+sudo tailscale serve --tcp=443 off    # tirar do ar
+```
+
+Sem o Tailscale, por tunel SSH:
 
 ```bash
 ssh -L 8080:localhost:8080 <usuario>@<servidor> kubectl -n argocd port-forward svc/argocd-server 8080:443
