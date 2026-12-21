@@ -1,7 +1,4 @@
 # Só o que o Dockerfile copia entra no contexto.
 *
-!go.mod
-!go.sum
-!cmd
-!internal
+!bot
 !personality.md

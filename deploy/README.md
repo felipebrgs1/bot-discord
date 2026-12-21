@@ -6,8 +6,8 @@ O bot e o Postgres dele rodam num cluster k3s de um no so, na VPS. Ninguem faz d
 push no main
   -> GitHub Actions (.github/workflows/deploy.yml)
        verify   vet + testes
-       image    ghcr.io/felipebrgs1/bot-discord/bot:<sha do commit>
-       promote  avanca o branch `deploy` ate o commit (fast-forward)
+       image    (em paralelo) ghcr.io/felipebrgs1/bot-discord/bot:<sha do commit>
+       promote  com os dois verdes, avanca o branch `deploy` ate o commit (fast-forward)
   -> Argo CD (no cluster) ve o branch `deploy` mudar
        renderiza deploy/chart com image.tag = <sha> e aplica no namespace `elmatadore`
 ```

@@ -1,4 +1,11 @@
-.PHONY: check test run
+.PHONY: bot check image run test
+
+# Binário estático, igual ao da imagem.
+bot:
+	CGO_ENABLED=0 go build -trimpath -ldflags="-s -w" -o bot ./cmd/bot
+
+image: bot
+	docker build -t elmatadore-bot .
 
 check:
 	@test -z "$$(gofmt -l .)" || { gofmt -l .; exit 1; }

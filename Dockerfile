@@ -1,12 +1,5 @@
-# Imagem do bot: binário Go estático sobre o Debian, com ffmpeg e yt-dlp.
-FROM golang:1.27.5-trixie AS build
-WORKDIR /src
-COPY go.mod go.sum ./
-RUN go mod download
-COPY cmd cmd
-COPY internal internal
-RUN CGO_ENABLED=0 go build -trimpath -ldflags="-s -w" -o /bot ./cmd/bot
-
+# Imagem do bot: o binário Go estático (make bot) sobre o Debian, com ffmpeg e yt-dlp.
+# Local: make image.
 FROM debian:trixie-slim
 
 ARG TARGETARCH
@@ -26,9 +19,9 @@ RUN set -eux; \
 	rm -rf /tmp/* /var/lib/apt/lists/*; \
 	useradd --uid 1000 --create-home bot
 
-COPY --from=build /bot /usr/local/bin/bot
 WORKDIR /app
 COPY personality.md .
+COPY bot /usr/local/bin/bot
 
 USER bot
 CMD ["bot"]
