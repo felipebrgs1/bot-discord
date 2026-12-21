@@ -17,7 +17,8 @@ memory:
   # Trocar por um modelo de outra dimensão exige recriar as tabelas episodes e facts.
   embed_model: perplexity/pplx-embed-v2-context-0.6b
   embed_dims: 1024
-  chat_model: z-ai/glm-5.3-flash
+  # :floor usa o provedor mais barato, mesmo que lento: o aprendizado roda em segundo plano.
+  chat_model: z-ai/glm-5.3-flash:floor
 
 web:
   # true libera endereços privados nas ferramentas web. Só para teste local.
