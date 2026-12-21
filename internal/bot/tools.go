@@ -3,6 +3,7 @@ package bot
 import (
 	"cmp"
 	"context"
+	"encoding/json"
 	"fmt"
 	"log/slog"
 	"strings"
@@ -21,6 +22,20 @@ const (
 	memorySearchTimeout = 15 * time.Second
 	episodeChars        = 1200
 )
+
+// toolMarks é a reação que mostra, na mensagem de quem pediu, o que o bot está usando.
+// Várias tools do mesmo assunto dividem a marca. emotes e react ficam sem: já mexem com emoji.
+var toolMarks = map[string]string{
+	"web_search": "🌐", "web_fetch": "🌐",
+	"download_media": "🎬",
+	"generate_image": "☁️",
+	"search_history": "📜",
+	"memory":         "🧠", "about_member": "🧠",
+	"lista": "🎮", "magnet": "🎮",
+	"choose": "⚖️", "yes_or_no": "⚖️",
+	"read": "💻", "write": "💻", "edit": "💻", "bash": "💻",
+	"vps": "🖥️",
+}
 
 // tools são as da conversa; o admin ganha também as da máquina onde o bot roda.
 func (b *Bot) tools(channelID string, admin bool) []agent.Tool {
@@ -121,6 +136,14 @@ func (b *Bot) tools(channelID string, admin bool) []agent.Tool {
 		list = append(list, agent.HostTools(b.WorkDir)...)
 		if b.VPSHost != "" {
 			list = append(list, agent.VPSTool(b.VPSHost, b.VPSKeyDir))
+		}
+	}
+	for i, tool := range list {
+		if emoji := toolMarks[tool.Name]; emoji != "" {
+			list[i].Run = func(ctx context.Context, args json.RawMessage) (string, error) {
+				b.mark(ctx, channelID, emoji)
+				return tool.Run(ctx, args)
+			}
 		}
 	}
 	return list

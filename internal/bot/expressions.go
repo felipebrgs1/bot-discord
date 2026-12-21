@@ -12,12 +12,16 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"time"
 	"unicode/utf8"
 
 	"github.com/felipebrgs1/bot-discord/internal/agent"
 )
 
-const maxExpressionSource = 20 << 20
+const (
+	maxExpressionSource = 20 << 20
+	markTimeout         = 2 * time.Second
+)
 
 var (
 	emoteName = regexp.MustCompile(`^\w{2,32}$`)
@@ -32,12 +36,32 @@ func (b *Bot) setTurn(m Message) {
 	b.mu.Lock()
 	defer b.mu.Unlock()
 	b.turns[m.ChannelID] = m
+	delete(b.marked, m.ChannelID)
 }
 
 func (b *Bot) turn(channelID string) Message {
 	b.mu.Lock()
 	defer b.mu.Unlock()
 	return b.turns[channelID]
+}
+
+// mark reage à mensagem que o canal está respondendo, uma vez por emoji. É enfeite:
+// se o Discord recusar ou demorar, a tool segue.
+func (b *Bot) mark(ctx context.Context, channelID, emoji string) {
+	b.mu.Lock()
+	messageID, repeated := b.turns[channelID].MessageID, slices.Contains(b.marked[channelID], emoji)
+	if !repeated {
+		b.marked[channelID] = append(b.marked[channelID], emoji)
+	}
+	b.mu.Unlock()
+	if repeated || messageID == "" {
+		return
+	}
+	ctx, cancel := context.WithTimeout(ctx, markTimeout)
+	defer cancel()
+	if err := b.Guild.React(ctx, channelID, messageID, emoji); err != nil {
+		slog.Debug("reação de tool", "canal", channelID, "erro", err)
+	}
 }
 
 // emotesPrompt diz ao modelo que emotes existem. Só os nomes: id comprido ele copia errado.

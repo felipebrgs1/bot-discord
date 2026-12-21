@@ -194,3 +194,38 @@ func TestEmotesTool(t *testing.T) {
 		}
 	})
 }
+
+func TestToolMarks(t *testing.T) {
+	guild := newGuild()
+	m := &fakeModel{image: llm.Image{MIME: "image/png", Data: []byte("x")}}
+	b := newBot(t, m, func(d *Deps) { d.Guild = guild; d.VPSHost, d.VPSKeyDir = "ubuntu@10.0.0.1", "/chaves" })
+
+	calls := []llm.Reply{
+		call("generate_image", `{"prompt":"um gato"}`), call("generate_image", `{"prompt":"outro"}`),
+		call("bash", `{"command":"true"}`), call("emotes", `{"action":"list"}`), say("pronto"),
+	}
+	m.chat = func(n int, _ llm.Request) (llm.Reply, error) { return calls[(n-1)%len(calls)], nil }
+	for _, id := range []string{"1", "2"} {
+		said := message(id, "faz")
+		said.AuthorID = "dono"
+		ask(b, said)
+		if got, want := guild.take(), "react c1 "+id+" ☁️|react c1 "+id+" 💻"; got != want {
+			t.Errorf("uma reação por assunto em cada mensagem: %q; quero %q", got, want)
+		}
+	}
+
+	t.Run("sem poder reagir a tool roda igual", func(t *testing.T) {
+		guild.err = errors.New("sem permissão")
+		if got := runTool(t, b, "dono", "bash", `{"command":"echo oi"}`); !strings.Contains(got, "oi") || strings.HasPrefix(got, "erro") {
+			t.Error(got)
+		}
+	})
+	t.Run("toda marca é de uma tool que existe", func(t *testing.T) {
+		tools := b.tools("c1", true)
+		for name := range toolMarks {
+			if !slices.ContainsFunc(tools, func(tool agent.Tool) bool { return tool.Name == name }) {
+				t.Error(name)
+			}
+		}
+	})
+}

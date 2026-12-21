@@ -94,17 +94,18 @@ type Bot struct {
 	queues    map[string]*queue
 	stopped   bool
 	running   sync.WaitGroup
-	nudged    map[string]string  // canal → última fala humana já cutucada
-	lastCards map[string]string  // canal → último cartão do grupo que veio
-	turns     map[string]Message // canal → mensagem que está sendo respondida
-	newsDay   string             // último dia com notícia; só o laço de RunNews usa
-	newsNext  time.Time          // antes disso não tenta de novo
-	newsBusy  sync.Mutex         // preso enquanto um !noticias está em andamento
-	lastVoice string             // última personalidade lida
+	nudged    map[string]string   // canal → última fala humana já cutucada
+	lastCards map[string]string   // canal → último cartão do grupo que veio
+	turns     map[string]Message  // canal → mensagem que está sendo respondida
+	marked    map[string][]string // canal → reações de tool já postas nessa mensagem
+	newsDay   string              // último dia com notícia; só o laço de RunNews usa
+	newsNext  time.Time           // antes disso não tenta de novo
+	newsBusy  sync.Mutex          // preso enquanto um !noticias está em andamento
+	lastVoice string              // última personalidade lida
 }
 
 func New(deps Deps) (*Bot, error) {
-	b := &Bot{Deps: deps, queues: map[string]*queue{}, nudged: map[string]string{}, lastCards: map[string]string{}, turns: map[string]Message{}}
+	b := &Bot{Deps: deps, queues: map[string]*queue{}, nudged: map[string]string{}, lastCards: map[string]string{}, turns: map[string]Message{}, marked: map[string][]string{}}
 	b.agent = agent.New(agent.Options{Model: deps.Model, ModelID: deps.ChatModel, Effort: deps.Effort, Tools: b.tools})
 	if b.personality() == "" {
 		return nil, fmt.Errorf("personalidade ausente ou vazia em %s", deps.PersonalityPath)

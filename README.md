@@ -10,6 +10,7 @@ na web, baixa vídeo e gera imagem. Um binário só; regras de trabalho em `AGEN
 - Acha conversa antiga por significado ou por palavra.
 - Puxa assunto em canal parado.
 - Manda notícias de jogos todo dia às 9h (`news` no `config.yaml`).
+- Marca a mensagem com o que está usando para responder: ☁️ imagem, 🌐 web, 🎬 vídeo, 🧠 memória, 📜 histórico, 🎮 jogos, ⚖️ decisão, 💻 shell do bot, 🖥️ VPS.
 - Usa os emotes do servidor, reage a mensagens e cria emotes e stickers a partir de imagem. Remover e renomear é só do admin.
 
 | Comando | O que faz |
