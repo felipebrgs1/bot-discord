@@ -80,9 +80,10 @@ func (b *Bot) tools(channelID string, admin bool) []agent.Tool {
 				return b.Media.Download(ctx, a.URL, channelID)
 			}),
 		agent.NewTool("generate_image",
-			"Gera uma imagem a partir de uma descrição e ENVIA como anexo ao canal automaticamente. Descreva com detalhe: assunto, estilo, cores, enquadramento e qualquer texto que deva aparecer. Demora até um minuto.",
+			"Gera uma imagem a partir de uma descrição e ENVIA como anexo ao canal automaticamente. Descreva com detalhe: assunto, estilo, cores, enquadramento e qualquer texto que deva aparecer. Demora até um minuto. Cada pessoa tem um limite por dia, que a própria tool confere: chame sempre que pedirem e, se ela disser que acabou, avise.",
 			func(ctx context.Context, a imageArgs) (string, error) {
-				return "ok: imagem gerada. Ela será enviada ao canal como anexo junto com a sua resposta.", b.draw(ctx, channelID, a.Prompt)
+				err := b.draw(ctx, channelID, b.turn(channelID).AuthorID, func() string { return a.Prompt })
+				return "ok: imagem gerada. Ela será enviada ao canal como anexo junto com a sua resposta.", err
 			}),
 		agent.NewTool("search_history",
 			`Procura no histórico de conversas do canal por texto, período e pessoas — tudo o que foi dito, incluindo o que não está na sua memória. Retorna trechos com autor e data mais o que estava em volta. Use para "lembra quando...", links, piadas ou fatos antigos.`,

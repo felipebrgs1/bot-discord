@@ -68,6 +68,8 @@ type Deps struct {
 	Guild  Guild
 
 	ChatModel, ImageModel string
+	// ImagesPerDay é quantas imagens cada pessoa gera por dia, no fuso de News.
+	ImagesPerDay int
 	// Effort é o esforço de raciocínio nas respostas.
 	Effort string
 	// PersonalityPath é o arquivo da personalidade, relido a cada sessão nova.
@@ -153,9 +155,33 @@ func (b *Bot) Record(m store.Message) {
 	}
 }
 
-// draw gera a imagem e a deixa pronta para seguir com a resposta do canal.
-func (b *Bot) draw(ctx context.Context, channelID, prompt string) error {
-	if prompt = text.Cut(strings.TrimSpace(prompt), 4000); prompt == "" {
+// draw gasta um crédito de imagem de quem pediu, gera a imagem e a deixa pronta para
+// seguir com a resposta do canal. O crédito sai antes de tudo, para pedidos ao mesmo
+// tempo não passarem do limite, e volta se a imagem não sair. write dá o prompt e só
+// roda com crédito, porque pode custar uma chamada ao modelo.
+func (b *Bot) draw(ctx context.Context, channelID, authorID string, write func() string) (err error) {
+	zone, err := time.LoadLocation(b.News.TimeZone)
+	if err != nil {
+		return err
+	}
+	day := time.Now().In(zone).Format(time.DateOnly)
+	ok, err := b.Store.SpendImage(authorID, day, b.ImagesPerDay)
+	if err != nil {
+		return fmt.Errorf("limite de imagens não conferido: %w", err)
+	}
+	if !ok {
+		return fmt.Errorf("acabaram suas %d imagens de hoje; amanhã tem mais", b.ImagesPerDay)
+	}
+	defer func() {
+		if err == nil {
+			return
+		}
+		if err := b.Store.RefundImage(authorID, day); err != nil {
+			slog.Warn("crédito de imagem não devolvido", "pessoa", authorID, "erro", err)
+		}
+	}()
+	prompt := text.Cut(strings.TrimSpace(write()), 4000)
+	if prompt == "" {
 		return errors.New("descreva a imagem")
 	}
 	image, err := b.Model.Image(ctx, b.ImageModel, prompt)

@@ -16,7 +16,7 @@ na web, baixa vídeo e gera imagem. Um binário só; regras de trabalho em `AGEN
 |---|---|
 | `/lista` | Procura um jogo no Skidrow; botões 1/2/3 trazem o magnet |
 | `/baixar` | Vídeo por link (X, TikTok, Instagram, Twitch, Kick) ou anexo, em até 20 MB |
-| `/gerar` | Gera uma imagem |
+| `/gerar` | Gera uma imagem; cada pessoa tem 3 por dia, contando as pedidas na conversa (`images` no `config.yaml`) |
 | `/recomendar` | Indica jogos a partir de um perfil da Steam |
 | `/cutucar` | Liga, desliga e ajusta o puxa-assunto (admin) |
 | `!pesquisar <assunto>` | Pesquisa na web e responde com resumo e links |

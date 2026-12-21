@@ -18,6 +18,8 @@ models:
   chat: a/b
   chat_effort: low
   image: desenho
+images:
+  per_day: 3
 memory:
   embed_model: vetor
   embed_dims: 8
@@ -65,6 +67,7 @@ func TestLoad(t *testing.T) {
 	want.Discord.ChannelIDs = []string{"100000000000000002", "3"}
 	want.Discord.AdminIDs = []string{"9"}
 	want.Models.Chat, want.Models.ChatEffort, want.Models.Image = "a/b", "low", "desenho"
+	want.Images.PerDay = 3
 	want.Memory.EmbedModel, want.Memory.EmbedDims, want.Memory.ChatModel = "vetor", 8, "resumo"
 	want.Web.AllowPrivate = true
 	want.News.Hour, want.News.TimeZone, want.News.Queries = 9, "America/Sao_Paulo", []string{"jogos"}
@@ -76,15 +79,16 @@ func TestLoad(t *testing.T) {
 
 func TestLoadRejects(t *testing.T) {
 	for name, c := range map[string]struct{ old, new, want string }{
-		"chave desconhecida": {"ytdlp_bin:", "ytdlp:", "ytdlp"},
-		"segredo no arquivo": {"models:", "openrouter_api_key: x\nmodels:", "openrouter_api_key"},
-		"modelo ausente":     {"  chat: a/b\n", "", "models.chat"},
-		"esforço ausente":    {"  chat_effort: low\n", "", "models.chat_effort"},
-		"dimensão ausente":   {"  embed_dims: 8\n", "", "memory.embed_dims"},
-		"hora inválida":      {"hour: 9", "hour: 24", "news.hour"},
-		"fuso inválido":      {"America/Sao_Paulo", "Marte/Base", "news.time_zone"},
-		"vps sem chave":      {"  key_dir: /chaves\n", "", "vps.key_dir"},
-		"dimensão inválida":  {"embed_dims: 8", "embed_dims: x", "line 12"},
+		"chave desconhecida":        {"ytdlp_bin:", "ytdlp:", "ytdlp"},
+		"segredo no arquivo":        {"models:", "openrouter_api_key: x\nmodels:", "openrouter_api_key"},
+		"modelo ausente":            {"  chat: a/b\n", "", "models.chat"},
+		"esforço ausente":           {"  chat_effort: low\n", "", "models.chat_effort"},
+		"dimensão ausente":          {"  embed_dims: 8\n", "", "memory.embed_dims"},
+		"limite de imagens ausente": {"images:\n  per_day: 3\n", "", "images.per_day"},
+		"hora inválida":             {"hour: 9", "hour: 24", "news.hour"},
+		"fuso inválido":             {"America/Sao_Paulo", "Marte/Base", "news.time_zone"},
+		"vps sem chave":             {"  key_dir: /chaves\n", "", "vps.key_dir"},
+		"dimensão inválida":         {"embed_dims: 8", "embed_dims: x", "line 14"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			content := strings.Replace(full, c.old, c.new, 1)

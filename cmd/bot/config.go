@@ -21,6 +21,9 @@ type config struct {
 		ChatEffort string `yaml:"chat_effort"`
 		Image      string `yaml:"image"`
 	} `yaml:"models"`
+	Images struct {
+		PerDay int `yaml:"per_day"`
+	} `yaml:"images"`
 	Memory struct {
 		EmbedModel string `yaml:"embed_model"`
 		EmbedDims  int    `yaml:"embed_dims"`
@@ -78,6 +81,9 @@ func load(path string, getenv func(string) string) (config, error) {
 	}
 	if c.Memory.EmbedDims < 1 {
 		return c, fmt.Errorf("%s: memory.embed_dims deve ser maior que zero", path)
+	}
+	if c.Images.PerDay < 1 {
+		return c, fmt.Errorf("%s: images.per_day deve ser maior que zero", path)
 	}
 	if c.News.Hour < 0 || c.News.Hour > 23 {
 		return c, fmt.Errorf("%s: news.hour vai de 0 a 23", path)

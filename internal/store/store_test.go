@@ -4,6 +4,8 @@ import (
 	"reflect"
 	"strconv"
 	"strings"
+	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -261,5 +263,41 @@ func TestBlocks(t *testing.T) {
 	versions, err := value[int](s, "SELECT count(*) FROM memory_block_versions")
 	if err != nil || versions != 2 {
 		t.Fatal("cada escrita guarda uma versão", versions, err)
+	}
+}
+
+func TestSpendImage(t *testing.T) {
+	s := open(t)
+	spend := func(author, day string) bool {
+		t.Helper()
+		ok, err := s.SpendImage(author, day, 3)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return ok
+	}
+	t.Run("pedidos ao mesmo tempo não passam do limite", func(t *testing.T) {
+		var spent atomic.Int32
+		var all sync.WaitGroup
+		for range 10 {
+			all.Go(func() {
+				if ok, err := s.SpendImage("ana", "2026-12-21", 3); ok && err == nil {
+					spent.Add(1)
+				}
+			})
+		}
+		all.Wait()
+		if spent.Load() != 3 {
+			t.Error(spent.Load())
+		}
+	})
+	if !spend("bia", "2026-12-21") || !spend("ana", "2026-12-22") {
+		t.Error("cada pessoa e cada dia têm a sua conta")
+	}
+	if err := s.RefundImage("ana", "2026-12-21"); err != nil {
+		t.Fatal(err)
+	}
+	if !spend("ana", "2026-12-21") || spend("ana", "2026-12-21") {
+		t.Error("a devolução libera um crédito, e só um")
 	}
 }

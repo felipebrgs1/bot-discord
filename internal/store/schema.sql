@@ -71,3 +71,11 @@ CREATE TABLE IF NOT EXISTS memory_block_versions (
 	created_at TIMESTAMPTZ NOT NULL DEFAULT now()
 );
 CREATE INDEX IF NOT EXISTS memory_block_versions_owner ON memory_block_versions (scope, owner_id);
+
+-- Imagens que cada pessoa gerou no dia, para o limite diário.
+CREATE TABLE IF NOT EXISTS image_usage (
+	author_id TEXT NOT NULL,
+	day DATE NOT NULL,
+	used INTEGER NOT NULL,
+	PRIMARY KEY (author_id, day)
+);

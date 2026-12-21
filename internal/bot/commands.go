@@ -94,13 +94,15 @@ Responda só com o prompt, em uma linha, sem aspas em volta e sem comentário.`
 // Draw atende o /gerar: reescreve o pedido com o que se sabe do canal e gera a
 // imagem, que fica pronta para entrega. Se a reescrita falha, vale o pedido original.
 func (b *Bot) Draw(ctx context.Context, m Message) error {
-	system := imagePromptGuide + "\n\n" + b.groupPrompt(ctx, m.ChannelID)
-	prompt, err := b.agent.Once(ctx, system, text.JoinNonEmpty("\n", b.turnContext(ctx, m), turnMessage(m)))
-	if err != nil {
-		slog.Warn("prompt de imagem falhou; vai o pedido original", "canal", m.ChannelID, "erro", err)
-		prompt = m.Text
-	}
-	return b.draw(ctx, m.ChannelID, prompt)
+	return b.draw(ctx, m.ChannelID, m.AuthorID, func() string {
+		system := imagePromptGuide + "\n\n" + b.groupPrompt(ctx, m.ChannelID)
+		prompt, err := b.agent.Once(ctx, system, text.JoinNonEmpty("\n", b.turnContext(ctx, m), turnMessage(m)))
+		if err != nil {
+			slog.Warn("prompt de imagem falhou; vai o pedido original", "canal", m.ChannelID, "erro", err)
+			return m.Text
+		}
+		return prompt
+	})
 }
 
 const recommendGuide = `Tarefa: recomendar jogos para alguém do grupo a partir da biblioteca da Steam dela.

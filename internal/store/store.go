@@ -109,3 +109,15 @@ func (s *Store) SoulBody(channelID string) string {
 	body, _ := value[string](s, "SELECT body FROM souls WHERE name = $1", s.ChannelSoul(channelID))
 	return body
 }
+
+// SpendImage gasta um crédito de imagem da pessoa no dia (AAAA-MM-DD); false se ela
+// já usou todos. Conta e gasta num comando só: dois pedidos juntos não passam do limite.
+func (s *Store) SpendImage(authorID, day string, limit int) (bool, error) {
+	return value[bool](s, `INSERT INTO image_usage AS u (author_id, day, used) VALUES ($1, $2, 1)
+		ON CONFLICT (author_id, day) DO UPDATE SET used = u.used + 1 WHERE u.used < $3 RETURNING TRUE`, authorID, day, limit)
+}
+
+// RefundImage devolve um crédito gasto no dia.
+func (s *Store) RefundImage(authorID, day string) error {
+	return s.exec("UPDATE image_usage SET used = used - 1 WHERE author_id = $1 AND day = $2 AND used > 0", authorID, day)
+}

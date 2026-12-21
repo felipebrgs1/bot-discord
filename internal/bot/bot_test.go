@@ -129,7 +129,7 @@ func newBot(t *testing.T, m *fakeModel, change ...func(*Deps)) *Bot {
 	deps := Deps{
 		Store: db, Model: m, Media: media.New(filepath.Join(dir, "outbox"), fetch), Fetch: fetch,
 		Search: &web.Search{}, Games: &games.Catalog{Fetch: fetch}, Steam: &games.Steam{}, Judge: judge.New(""), Memory: &fakeMemory{},
-		ChatModel: "chat", ImageModel: "desenho", PersonalityPath: voice, WorkDir: dir,
+		ChatModel: "chat", ImageModel: "desenho", ImagesPerDay: 3, PersonalityPath: voice, WorkDir: dir,
 		GuildID: "g", ChannelIDs: []string{"c1"}, AdminIDs: []string{"dono"},
 		Say: func(string, string) error { return nil }, Guild: &fakeGuild{},
 	}
@@ -687,6 +687,59 @@ func TestDraw(t *testing.T) {
 	if m.drawn[1] != "um gato" {
 		t.Error("sem a reescrita vale o pedido original", m.drawn)
 	}
+}
+
+func TestImageCredits(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		m := &fakeModel{image: llm.Image{MIME: "image/png", Data: []byte("x")}}
+		b := newBot(t, m, func(d *Deps) { d.News.TimeZone = "America/Sao_Paulo" })
+		const over = "acabaram suas 3 imagens de hoje; amanhã tem mais"
+		tool := func(author string) string {
+			t.Helper()
+			return runTool(t, b, author, "generate_image", `{"prompt":"um gato"}`)
+		}
+		// O relógio do teste começa à meia-noite UTC de 1/1/2000: 22h em São Paulo, que tinha horário de verão.
+		m.image.MIME = ""
+		for range 4 {
+			if got := tool("ana"); got != "erro: sem crédito" {
+				t.Fatal("geração que falha não gasta crédito:", got)
+			}
+		}
+		m.image.MIME = "image/png"
+		m.chat = nil
+		if err := b.Draw(ctx, message("1", "um gato")); err != nil {
+			t.Fatal(err)
+		}
+		for range 2 {
+			if got := tool("ana"); !strings.HasPrefix(got, "ok") {
+				t.Fatal(got)
+			}
+		}
+		drawn := len(m.drawn)
+		if got := tool("ana"); got != "erro: "+over {
+			t.Error("a tool e o /gerar gastam do mesmo limite:", got)
+		}
+		asked := len(m.got)
+		if err := b.Draw(ctx, message("2", "um gato")); err == nil || err.Error() != over {
+			t.Error(err)
+		}
+		if len(m.drawn) != drawn || len(m.got) != asked {
+			t.Error("sem crédito não chama nenhum modelo")
+		}
+		for _, other := range []string{"bia", "dono"} {
+			if got := tool(other); !strings.HasPrefix(got, "ok") {
+				t.Error("o limite é de cada pessoa:", other, got)
+			}
+		}
+		time.Sleep(time.Hour + 50*time.Minute)
+		if got := tool("ana"); got != "erro: "+over {
+			t.Error("ainda é o mesmo dia em São Paulo:", got)
+		}
+		time.Sleep(10 * time.Minute)
+		if got := tool("ana"); !strings.HasPrefix(got, "ok") {
+			t.Error("o dia virou:", got)
+		}
+	})
 }
 
 func TestRecommend(t *testing.T) {

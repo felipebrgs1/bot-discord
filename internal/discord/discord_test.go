@@ -168,7 +168,7 @@ func start(t *testing.T) *fixture {
 	g.bot, err = bot.New(bot.Deps{
 		Store: db, Model: f.model, Media: media.New(filepath.Join(dir, "outbox"), fetch), Fetch: fetch, Search: &web.Search{},
 		Games: &games.Catalog{Fetch: fetch}, Steam: &games.Steam{}, Judge: judge.New(""), Memory: noMemory{},
-		PersonalityPath: voice, WorkDir: dir, GuildID: "g", ChannelIDs: []string{"c1"}, AdminIDs: []string{"dono"}, Say: g.Say, Guild: g,
+		ImagesPerDay: 3, PersonalityPath: voice, WorkDir: dir, GuildID: "g", ChannelIDs: []string{"c1"}, AdminIDs: []string{"dono"}, Say: g.Say, Guild: g,
 	})
 	if err != nil {
 		t.Fatal(err)

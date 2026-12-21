@@ -108,8 +108,8 @@ func serve(ctx context.Context, c config) error {
 	deps := bot.Deps{
 		Store: db, Model: model, Fetch: fetch, Say: gateway.Say, Guild: gateway,
 		ChatModel: c.Models.Chat, ImageModel: c.Models.Image, Effort: c.Models.ChatEffort,
-		PersonalityPath: c.PersonalityPath,
-		VPSHost:         c.VPS.Host, VPSKeyDir: c.VPS.KeyDir,
+		ImagesPerDay: c.Images.PerDay, PersonalityPath: c.PersonalityPath,
+		VPSHost: c.VPS.Host, VPSKeyDir: c.VPS.KeyDir,
 		GuildID: c.Discord.GuildID, ChannelIDs: c.Discord.ChannelIDs, AdminIDs: c.Discord.AdminIDs,
 		News: bot.News(c.News),
 	}

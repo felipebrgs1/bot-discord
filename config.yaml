@@ -15,6 +15,11 @@ models:
   chat_effort: high
   image: meta/muse-image-2 # tool generate_image e /gerar
 
+# Cada pessoa gera até per_day imagens por dia, somando a tool e o /gerar. O dia vira à
+# meia-noite no fuso de news.time_zone; geração que falha não conta.
+images:
+  per_day: 3
+
 # Memória de longo prazo.
 memory:
   # Trocar por um modelo de outra dimensão exige recriar as tabelas episodes e facts.
