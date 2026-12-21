@@ -12,7 +12,7 @@ push no main
        renderiza deploy/chart com image.tag = <sha> e aplica no namespace `elmatadore`
 ```
 
-- O workflow nunca fala com o servidor. E o Argo que puxa do git (a cada 3 minutos) e reconcilia.
+- O workflow nunca fala com o servidor. E o Argo que puxa do git (a cada minuto) e reconcilia.
 - `selfHeal`: mudanca feita a mao no cluster (`kubectl edit`, `kubectl scale`) e desfeita. Para mudar algo, mude o chart.
 - `prune`: recurso que sai do chart sai do cluster. Os volumes de dados nao sao apagados (anotacao no PVC do bot; o do Postgres nasce do StatefulSet).
 - Commit que falha em `verify` ou `image` nunca chega ao branch `deploy`, entao nunca chega ao cluster.
@@ -21,7 +21,7 @@ push no main
 
 | Caminho | O que e |
 |---|---|
-| `chart/` | Chart Helm: `bot` (Deployment + PVC), `db` (StatefulSet do Postgres com pgvector) |
+| `chart/` | Chart Helm: `bot` (Deployment + PVC), `db` (StatefulSet do Postgres com pgvector), `db-backup` (dump diario) |
 | `argocd/application.yaml` | Application do Argo: repositorio, branch `deploy`, chart e politica de sync |
 | `../Dockerfile` | A imagem do bot |
 
@@ -39,7 +39,8 @@ O repositorio e publico, entao segredo nao entra aqui nem cifrado.
 
   `--from-env-file` nao tira aspas: no `.env`, `CHAVE=valor`, sem aspas.
 - **Volume `data-db-0`**: o Postgres, com todo o estado do bot.
-- **Volume `bot-data`** (`/data` no pod): `bot.db` (SQLite) da versao antiga. O bot importa uma vez na primeira subida e nunca altera o arquivo.
+- **Volume `bot-data`** (`/data` no pod): `bot.db` (SQLite) da versao antiga, ja importado. Nenhum pod usa; fica como copia.
+- **Volume `db-backup`**: um dump do Postgres por dia, dos ultimos 14 dias.
 
 ## Dia a dia (no servidor, por SSH)
 
@@ -48,8 +49,23 @@ kubectl -n elmatadore get pods
 kubectl -n elmatadore logs deploy/bot -f
 kubectl -n argocd get app elmatadore          # Synced / Healthy e o commit aplicado
 
-# Nao esperar os 3 minutos do Argo:
+# Nao esperar o minuto do Argo:
 kubectl -n argocd annotate app elmatadore argocd.argoproj.io/refresh=normal --overwrite
+```
+
+Backup do Postgres: o CronJob `db-backup` roda todo dia as 4h (Sao Paulo). O volume fica no mesmo disco da VPS: protege de erro no banco, nao da perda da maquina.
+
+```bash
+kubectl -n elmatadore create job backup-manual --from=cronjob/db-backup    # fazer um agora
+kubectl -n elmatadore logs job/backup-manual                               # lista os dumps guardados
+D=$(kubectl -n elmatadore get pvc db-backup -o jsonpath='{.spec.volumeName}')
+sudo ls /var/lib/rancher/k3s/storage/${D}_elmatadore_db-backup             # os arquivos, no servidor
+
+# Restaurar: parar o bot antes. O Argo religa o deployment sozinho, entao desligue o selfHeal
+# (kubectl -n argocd patch app elmatadore --type merge -p '{"spec":{"syncPolicy":{"automated":null}}}')
+# e reaplique deploy/argocd/application.yaml no fim.
+kubectl -n elmatadore scale deploy/bot --replicas=0
+kubectl -n elmatadore exec -i db-0 -- pg_restore -U brain -d brain --clean --if-exists --no-owner < brain-AAAA-MM-DD.dump
 ```
 
 Painel do Argo CD (nao e exposto na internet; tunel por SSH):
@@ -66,7 +82,7 @@ Voltar para um commit anterior: `git revert` no main e push. O Argo aplica o rev
 
 1. Firewall: a imagem Ubuntu da Oracle termina `INPUT` e `FORWARD` com `REJECT`. Liberar a ponte dos pods em `/etc/iptables/rules.v4`, antes dos `REJECT`: `-A INPUT -i cni0 -j ACCEPT`, `-A FORWARD -i cni0 -j ACCEPT`, `-A FORWARD -o cni0 -j ACCEPT`.
 2. k3s sem ingress nem load balancer embutidos (nada exposto): `/etc/rancher/k3s/config.yaml` com `disable: [traefik, servicelb]`, depois `curl -sfL https://get.k3s.io | INSTALL_K3S_VERSION=v1.37.4+k3s1 sh -`.
-3. Argo CD: `kubectl create namespace argocd` e `kubectl apply -n argocd --server-side -f https://raw.githubusercontent.com/argoproj/argo-cd/v3.6.7/manifests/install.yaml`.
+3. Argo CD: `kubectl create namespace argocd` e `kubectl apply -n argocd --server-side -f https://raw.githubusercontent.com/argoproj/argo-cd/v3.6.7/manifests/install.yaml`. Para olhar o git a cada minuto em vez de 3: no ConfigMap `argocd-cm`, `timeout.reconciliation: 60s` e `timeout.reconciliation.jitter: 10s`, e reiniciar `sts/argocd-application-controller` e `deploy/argocd-repo-server`.
 4. Namespace e Secret: `kubectl create namespace elmatadore` e o comando do Secret acima.
 5. Dados: restaurar o dump do Postgres em `data-db-0` antes do passo 6 (o bot nao deve subir com banco vazio).
 6. `kubectl apply -f deploy/argocd/application.yaml`.

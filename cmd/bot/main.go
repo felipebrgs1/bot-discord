@@ -58,7 +58,6 @@ type config struct {
 	discordToken string
 	deps         bot.Deps // só os campos que vêm do ambiente
 	databaseURL  string
-	importSQLite string // bot.db da versão antiga, a trazer na primeira subida
 	allowPrivate bool
 	ytDlp        string
 
@@ -71,7 +70,6 @@ func load(getenv func(string) string) (config, error) {
 	c := config{
 		discordToken: getenv("DISCORD_TOKEN"),
 		databaseURL:  getenv("DATABASE_URL"),
-		importSQLite: getenv("IMPORT_SQLITE"),
 		allowPrivate: getenv("AGENT_ALLOW_PRIVATE") == "1",
 		ytDlp:        cmp.Or(getenv("YTDLP_BIN"), "yt-dlp"),
 
@@ -155,15 +153,6 @@ func serve(ctx context.Context, getenv func(string) string) error {
 	db, err := store.New(ctx, pool)
 	if err != nil {
 		return err
-	}
-	if c.importSQLite != "" {
-		imported, err := db.ImportSQLite(ctx, c.importSQLite)
-		if err != nil {
-			return err
-		}
-		if imported {
-			slog.Info("dados da versão antiga importados", "arquivo", c.importSQLite)
-		}
 	}
 	gateway, err := discord.New(c.discordToken)
 	if err != nil {

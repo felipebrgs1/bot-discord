@@ -12,7 +12,7 @@ image:
 envSecret: elmatadore-env
 
 bot:
-  # bot.db da versao antiga (SQLite), so para a importacao.
+  # Copia do bot.db da versao antiga (SQLite); nenhum pod usa.
   storage: 2Gi
   resources:
     requests: { cpu: 50m, memory: 256Mi }
@@ -21,6 +21,10 @@ bot:
 db:
   image: pgvector/pgvector:1.0.0-pg18
   storage: 5Gi
+  backup:
+    schedule: "0 4 * * *" # horario de Sao Paulo
+    keepDays: 14
+    storage: 2Gi
   resources:
     requests: { cpu: 50m, memory: 256Mi }
     limits: { memory: 1Gi }

@@ -1,5 +1,6 @@
 # Bot do Discord: uma replica so (um token = uma conexao no gateway). O estado fica no Postgres.
-# bot-data guarda o bot.db (SQLite) da versao antiga, importado na primeira subida.
+# bot-data guarda o bot.db (SQLite) da versao antiga, ja importado. Nenhum pod usa o
+# volume; fica como copia ate alguem decidir apagar.
 apiVersion: v1
 kind: PersistentVolumeClaim
 metadata:
@@ -58,21 +59,11 @@ spec:
                 secretKeyRef: { name: {{ .Values.envSecret }}, key: BRAIN_DB_PASSWORD }
             - name: DATABASE_URL
               value: postgres://brain:$(BRAIN_DB_PASSWORD)@db:5432/brain
-            # Importa uma vez so, numa transacao; sem o arquivo ou com erro, o bot nao sobe.
-            - name: IMPORT_SQLITE
-              value: /data/bot.db
             - name: YTDLP_BIN
               value: /usr/local/bin/yt-dlp
-          volumeMounts:
-            - name: data
-              mountPath: /data
           resources:
             {{- toYaml .Values.bot.resources | nindent 12 }}
           securityContext:
             allowPrivilegeEscalation: false
             capabilities:
               drop: [ALL]
-      volumes:
-        - name: data
-          persistentVolumeClaim:
-            claimName: bot-data

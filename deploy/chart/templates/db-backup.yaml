@@ -1,0 +1,71 @@
+# Dump diario do Postgres. O volume fica no mesmo disco do banco: protege de erro
+# no banco, nao da perda da maquina.
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: db-backup
+  annotations:
+    helm.sh/resource-policy: keep
+    argocd.argoproj.io/sync-options: Prune=false
+spec:
+  accessModes: [ReadWriteOnce]
+  resources:
+    requests:
+      storage: {{ .Values.db.backup.storage }}
+---
+apiVersion: batch/v1
+kind: CronJob
+metadata:
+  name: db-backup
+spec:
+  schedule: {{ .Values.db.backup.schedule | quote }}
+  timeZone: America/Sao_Paulo
+  concurrencyPolicy: Forbid
+  successfulJobsHistoryLimit: 1
+  failedJobsHistoryLimit: 3
+  jobTemplate:
+    spec:
+      backoffLimit: 3
+      activeDeadlineSeconds: 900
+      template:
+        spec:
+          restartPolicy: Never
+          automountServiceAccountToken: false
+          enableServiceLinks: false
+          securityContext:
+            runAsNonRoot: true
+            runAsUser: 999 # postgres, na imagem
+            runAsGroup: 999
+            fsGroup: 999
+          containers:
+            - name: backup
+              image: {{ .Values.db.image }}
+              # O arquivo so ganha o nome final depois de lido inteiro; os antigos so saem depois disso.
+              command:
+                - bash
+                - -ceu
+                - |
+                  umask 077
+                  file=/backup/brain-$(date +%F).dump
+                  pg_dump -h db -U brain -d brain -Fc -f "$file.tmp"
+                  pg_restore -f /dev/null "$file.tmp"
+                  mv "$file.tmp" "$file"
+                  find /backup -name 'brain-*.dump' -mtime +{{ .Values.db.backup.keepDays }} -delete
+                  ls -l /backup
+              env:
+                - name: TZ
+                  value: America/Sao_Paulo
+                - name: PGPASSWORD
+                  valueFrom:
+                    secretKeyRef: { name: {{ .Values.envSecret }}, key: BRAIN_DB_PASSWORD }
+              volumeMounts:
+                - name: backup
+                  mountPath: /backup
+              securityContext:
+                allowPrivilegeEscalation: false
+                capabilities:
+                  drop: [ALL]
+          volumes:
+            - name: backup
+              persistentVolumeClaim:
+                claimName: db-backup

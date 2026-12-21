@@ -13,7 +13,7 @@ internal/
   agent/            laço do agente: sessões por canal, rodadas de tools, tools de shell do admin (host.go)
   llm/              cliente do OpenRouter: chat, JSON, embeddings e imagem
   memory/           memória de longo prazo: episódios, fatos, cartões, busca híbrida
-  store/            histórico, configuração, souls e blocos de memória; importador do SQLite antigo
+  store/            histórico, configuração, souls e blocos de memória
   media/            outbox, yt-dlp, ffmpeg e anexos
   web/              fetcher com guarda de SSRF e pesquisa (Tavily, Firecrawl)
   games/            Skidrow e Steam
