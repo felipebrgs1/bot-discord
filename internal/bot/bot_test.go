@@ -205,7 +205,7 @@ func TestPrompt(t *testing.T) {
 
 	system := m.got[0].Messages[0].Text
 	at := -1
-	for _, part := range []string{"VOZ\n\n", "[como usar sua memória]", judge.Guidance,
+	for _, part := range []string{"VOZ\n\n", "[quando você fala]", "mesmo sem @", "vai inteiro para o canal", "[como usar sua memória]", judge.Guidance,
 		"[memória do grupo] (26/2200)\n- sexta tem jogo\n- sem spoiler", "[cartão do grupo, do serviço de memória]\ngostam de RPG"} {
 		next := strings.Index(system, part)
 		if next <= at {
@@ -215,7 +215,7 @@ func TestPrompt(t *testing.T) {
 	}
 	want := "[memória de ANA] (11/1375)\n- vegetariana\n[perfil de ANA]\nmédica\n" +
 		"[conversa recente no canal: só contexto, não é pergunta para você]\nBIA: primeira\nvocê: " + strings.Repeat("x", 300) + "…\n" +
-		"[ANA está respondendo a uma mensagem sua]\nvocê: disse isso\n[responda só à mensagem de ANA abaixo]"
+		"[ANA está respondendo a uma mensagem sua]\nvocê: disse isso\n[responda só à mensagem de ANA abaixo; ela é para você, mesmo sem @]"
 	turn := m.got[0].Messages[len(m.got[0].Messages)-1].Text
 	if !strings.Contains(turn, want) || !strings.HasSuffix(turn, "[mensagem de ANA (id ana)]\ne aí?") {
 		t.Errorf("turno:\n%s", turn)
